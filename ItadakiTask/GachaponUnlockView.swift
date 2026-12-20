@@ -295,6 +295,9 @@ struct GachaponUnlockView: View {
 private enum GachaponScene: String {
     case springMorning = "SpringMorning"
     case springEvening = "SpringEvening"
+    case summerMorning = "SummerMorning"
+    case summerEvening = "SummerEvening"
+    case autumnMorning = "AutumnMorning"
     case autumnEvening = "AutumnEvening"
     case winterMorning = "WinterMorning"
     case winterEvening = "WinterEvening"
@@ -303,10 +306,8 @@ private enum GachaponScene: String {
         let isMorning = Daypart(date: date) == .morning
         switch Calendar(identifier: .gregorian).component(.month, from: date) {
         case 3...5: self = isMorning ? .springMorning : .springEvening
-        // Summer has no art yet, so it borrows spring's.
-        case 6...8: self = isMorning ? .springMorning : .springEvening
-        // Autumn mornings have no art yet, so they borrow the evening's.
-        case 9...11: self = .autumnEvening
+        case 6...8: self = isMorning ? .summerMorning : .summerEvening
+        case 9...11: self = isMorning ? .autumnMorning : .autumnEvening
         default: self = isMorning ? .winterMorning : .winterEvening
         }
     }
