@@ -217,7 +217,10 @@ struct WideStage<Board: View>: View {
     private var headerRow: some View {
         HStack(alignment: .top, spacing: 8) {
             if let header {
-                WideHeader(header: header)
+                VStack(alignment: .leading, spacing: 5) {
+                    WideHeader(header: header)
+                    WideScoreSign(eatenCount: header.eatenCount)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -286,12 +289,6 @@ struct WideHeader: View {
                 }
             }
             .accessibilityElement(children: .combine)
-
-            Text("🍣 \(header.eatenCount)")
-                .font(.system(size: 17, weight: .black, design: .rounded))
-                .fixedSize()
-                .padding(.leading, 4)
-                .accessibilityLabel("\(header.eatenCount) sushi eaten today")
         }
         .foregroundStyle(.white)
         .padding(.leading, 5)
@@ -299,6 +296,45 @@ struct WideHeader: View {
         .padding(.vertical, 5)
         .background(WidePalette.wood.opacity(0.92), in: Capsule())
         .overlay(Capsule().strokeBorder(WidePalette.woodEdge, lineWidth: 2))
+    }
+}
+
+/// The painted "Sushi Eaten Today" sign, cut out of the night art, with the live count on it.
+struct WideScoreSign: View {
+    var eatenCount: Int
+
+    /// The sign's place in the 851 x 1847 ChefNight artwork.
+    private static let sign = CGRect(x: 625, y: 97, width: 210, height: 106)
+    private static let width: CGFloat = 116
+
+    var body: some View {
+        let scale = Self.width / Self.sign.width
+        ZStack(alignment: .topLeading) {
+            ArtCrop(asset: "ChefNight", region: CGRect(
+                x: Self.sign.minX / 851,
+                y: Self.sign.minY / 1847,
+                width: Self.sign.width / 851,
+                height: Self.sign.height / 1847
+            ))
+            Text("\(eatenCount)")
+                .font(.system(size: 44 * scale, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: 112 * scale)
+                .position(x: 147 * scale, y: 38 * scale)
+            Text("Sushi Eaten Today")
+                .font(.system(size: 21 * scale, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 186 * scale)
+                .position(x: 105 * scale, y: 77 * scale)
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.55), radius: 1.5, y: 1)
+        .frame(width: Self.width, height: Self.sign.height * scale)
+        .clipShape(RoundedRectangle(cornerRadius: 21 * scale))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(eatenCount) sushi eaten today")
     }
 }
 
