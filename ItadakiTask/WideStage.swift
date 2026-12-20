@@ -714,8 +714,9 @@ struct PosterSpread<Poster: View>: View {
     private let statusHeight: CGFloat = 112
     private let margin: CGFloat = 16
 
+    /// Only the open screen is tall enough. Folded, even turned sideways, the page stays in one piece and scrolls.
     static func fits(_ screen: CGSize) -> Bool {
-        screen.width > 600 && screen.width > screen.height
+        screen.height > 600 && screen.width > screen.height
     }
 
     var body: some View {

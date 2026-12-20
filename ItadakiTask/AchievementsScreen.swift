@@ -202,7 +202,7 @@ struct AchievementDetailView: View {
 
     var body: some View {
         if UIImage(named: AchievementDetailImage.assetName(for: achievement)) != nil {
-            AchievementDetailImage(achievement: achievement, unlockedText: unlockedDateText, onBack: onBack)
+            AchievementDetailImage(achievement: achievement, unlockedText: unlockedDateText, statusText: rewardStatusText, onBack: onBack)
         } else {
             drawnDetail
                 .overlay(alignment: .topLeading) {
@@ -378,7 +378,7 @@ struct AchievementDetailView: View {
         if !achievement.isUnlocked {
             return "Reward locked"
         }
-        return isRewardCollected ? "Reward Collected!" : "Reward waiting to be collected"
+        return isRewardCollected ? "Reward collected!" : "Reward waiting for you."
     }
 
     private func achievementInfoCard(
@@ -507,11 +507,12 @@ struct AchievementDetailView: View {
 }
 
 /// A finished, full-page achievement illustration from Screenshots/New Achievement Badges Designs.
-/// Everything is baked into the art except the unlock date, which is written into
-/// the empty Unlocked box so it stays dynamic.
+/// The boxes in the art are blank: the requirement, progress, unlock date and reward
+/// status are written in here so each badge shows its own.
 private struct AchievementDetailImage: View {
     var achievement: Achievement
     var unlockedText: String
+    var statusText: String
     var onBack: (() -> Void)?
 
     /// Size of the source illustrations, in pixels.
@@ -519,7 +520,7 @@ private struct AchievementDetailImage: View {
     /// Where the date starts inside the Unlocked box, in source pixels.
     private static let unlockedX: CGFloat = 204
     /// Vertical center of the Unlocked box's writing line, per achievement, in source pixels.
-    /// Healthy Bite, On the Grind, and Brain Food have no Unlocked box in their art.
+    /// On the Grind and Brain Food have no Unlocked box in their art.
     private static let unlockedY: [String: CGFloat] = [
         "first-bite": 1440,
         "full-plate": 1444,
@@ -535,8 +536,44 @@ private struct AchievementDetailImage: View {
         "omakase-master": 1553,
         "active-sushi": 1537,
         "take-care": 1632,
-        "good-company": 1553
+        "good-company": 1553,
+        "healthy-bite": 1546
     ]
+    /// Vertical centers of the writing lines in the other boxes, in source pixels.
+    private struct BoxLines {
+        var requirement: CGFloat
+        var progress: CGFloat
+        var status: CGFloat
+    }
+    private static let boxLines: [String: BoxLines] = [
+        "hundred-day-streak": BoxLines(requirement: 1262, progress: 1387, status: 1668),
+        "fourteen-day-streak": BoxLines(requirement: 1138, progress: 1279, status: 1571),
+        "thirty-day-streak": BoxLines(requirement: 1173, progress: 1306, status: 1582),
+        "three-day-streak": BoxLines(requirement: 1136, progress: 1279, status: 1571),
+        "sixty-day-streak": BoxLines(requirement: 1171, progress: 1305, status: 1581),
+        "seven-day-streak": BoxLines(requirement: 1169, progress: 1302, status: 1582),
+        "active-sushi": BoxLines(requirement: 1275, progress: 1397, status: 1648),
+        "brain-food": BoxLines(requirement: 1309, progress: 1422, status: 1668),
+        "chefs-special": BoxLines(requirement: 1142, progress: 1279, status: 1570),
+        "first-bite": BoxLines(requirement: 1134, progress: 1280, status: 1571),
+        "full-plate": BoxLines(requirement: 1138, progress: 1280, status: 1576),
+        "good-company": BoxLines(requirement: 1202, progress: 1309, status: 1668),
+        "healthy-bite": BoxLines(requirement: 1198, progress: 1310, status: 1672),
+        "omakase-master": BoxLines(requirement: 1303, progress: 1421, status: 1663),
+        "on-the-grind": BoxLines(requirement: 1312, progress: 1416, status: 1663),
+        "sushi-lover": BoxLines(requirement: 1250, progress: 1363, status: 1621),
+        "sushi-regular": BoxLines(requirement: 1274, progress: 1402, status: 1663),
+        "take-care": BoxLines(requirement: 1270, progress: 1380, status: 1736)
+    ]
+    /// Wooden box titles that are blank in the art, with their vertical centers.
+    private static let boxTitles: [String: [(title: String, y: CGFloat)]] = [
+        "brain-food": [("Requirement", 1252), ("Tip", 1496)],
+        "good-company": [("Requirement", 1150), ("Tip", 1385)],
+        "healthy-bite": [("Requirement", 1149), ("Tip", 1386), ("Unlocked", 1503)],
+        "on-the-grind": [("Requirement", 1260), ("Tip", 1492)],
+        "take-care": [("Requirement", 1219), ("Tip", 1458)]
+    ]
+
     /// The gap between the quote and the first box, per achievement, in source pixels.
     /// iPhone Duo's open screen shows the art above it on the left and the details on the right.
     private static let detailsTop: [String: CGFloat] = [
@@ -599,23 +636,63 @@ private struct AchievementDetailImage: View {
         .preferredColorScheme(onBack == nil ? .light : .dark)
     }
 
-    /// The whole illustration with the date written in, at any size.
+    /// The whole illustration with this badge's details written in, at any size.
     private func poster(scale: CGFloat) -> some View {
         Image(Self.assetName(for: achievement))
             .resizable()
             .frame(width: Self.designSize.width * scale, height: Self.designSize.height * scale)
             .overlay(alignment: .topLeading) {
-                if let dateY = Self.unlockedY[achievement.id] {
-                    Text(unlockedText)
-                        .font(.system(size: 25 * scale, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.36, green: 0.18, blue: 0.08))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(width: 400 * scale, height: 40 * scale, alignment: .leading)
-                        .offset(x: Self.unlockedX * scale, y: dateY * scale - 20 * scale)
-                        .accessibilityHidden(true)
+                ZStack(alignment: .topLeading) {
+                    if let lines = Self.boxLines[achievement.id] {
+                        // The five-box pages have flowers closer to the text.
+                        line(Text(requirementText), y: lines.requirement, width: Self.boxTitles[achievement.id] == nil ? 345 : 275, scale: scale)
+                        line(
+                            Text("\(shownProgress) / \(achievement.target) \(Image(systemName: achievement.isUnlocked ? "checkmark" : "ellipsis"))"),
+                            y: lines.progress, width: 300, scale: scale
+                        )
+                        line(Text(statusText), y: lines.status, width: 345, scale: scale)
+                    }
+                    if let dateY = Self.unlockedY[achievement.id] {
+                        line(Text(unlockedText), y: dateY, width: 400, scale: scale)
+                    }
+                    ForEach(Self.boxTitles[achievement.id] ?? [], id: \.title) { box in
+                        Text(box.title.uppercased())
+                            .font(.system(size: 22 * scale, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: 170 * scale, height: 30 * scale, alignment: .leading)
+                            .offset(x: Self.unlockedX * scale, y: (box.y - 15) * scale)
+                    }
                 }
+                .dynamicTypeSize(.large)
+                .accessibilityHidden(true)
             }
+    }
+
+    /// Non-breaking spaces keep "3 days in a row" and "Fitness tasks" together when the line wraps.
+    private var requirementText: String {
+        achievement.definition.requirement
+            .replacingOccurrences(of: " days in a row", with: "\u{00A0}days\u{00A0}in\u{00A0}a\u{00A0}row")
+            .replacingOccurrences(of: " tasks", with: "\u{00A0}tasks")
+            .replacingOccurrences(of: "-", with: "\u{2011}") + "."
+    }
+
+    /// An unlocked badge stays complete, even after the streak that earned it ends.
+    private var shownProgress: Int {
+        achievement.isUnlocked ? achievement.target : achievement.clampedProgress
+    }
+
+    /// One piece of writing inside a box, centered on `y` in source pixels.
+    private func line(_ text: Text, y: CGFloat, width: CGFloat, scale: CGFloat) -> some View {
+        text
+            .font(.system(size: 24 * scale, weight: .bold, design: .rounded))
+            .foregroundStyle(Color(red: 0.24, green: 0.12, blue: 0.06))
+            .lineLimit(2)
+            .lineSpacing(-2 * scale)
+            .minimumScaleFactor(0.7)
+            .frame(width: width * scale, height: 56 * scale, alignment: .leading)
+            .offset(x: Self.unlockedX * scale, y: (y - 28) * scale)
     }
 
     private var accessibilitySummary: String {
@@ -623,7 +700,7 @@ private struct AchievementDetailImage: View {
             "\(achievement.title) achievement.",
             achievement.definition.description,
             "Requirement: \(achievement.definition.requirement).",
-            "Progress: \(achievement.clampedProgress) of \(achievement.target).",
+            "Progress: \(shownProgress) of \(achievement.target).",
             achievement.isUnlocked ? "Unlocked \(unlockedText)." : "Not unlocked yet."
         ].joined(separator: " ")
     }
