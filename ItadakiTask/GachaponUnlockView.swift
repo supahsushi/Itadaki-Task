@@ -13,7 +13,7 @@ struct GachaponUnlockView: View {
     var collect: () -> Void
 
     /// Set when it opens, so the scene never changes partway through.
-    @State private var daypart = Daypart(date: .now)
+    @State private var scene = GachaponScene(date: .now)
     /// Runs from 0 to 1 while the machine shakes; it stands straight at both ends.
     @State private var shakeProgress: CGFloat = 0
     @State private var knobTurns = false
@@ -57,11 +57,13 @@ struct GachaponUnlockView: View {
         let isOpen = size.width > size.height
 
         return ZStack(alignment: isOpen ? .trailing : .bottom) {
-            croppedMachine(.art(isOpen: isOpen, daypart: daypart), pane: size)
+            croppedMachine(.art(for: scene, isOpen: isOpen), pane: size)
             if !isOpen { rewardFade }
             rewardText(width: isOpen ? size.width / 2 : size.width)
                 .frame(width: isOpen ? size.width / 2 : size.width)
                 .padding(.bottom, isOpen ? 0 : 30)
+                // Open, the title clears the far shore and sits on the water.
+                .offset(y: isOpen ? size.height * 0.09 : 0)
         }
     }
 
@@ -289,6 +291,27 @@ struct GachaponUnlockView: View {
     }
 }
 
+/// The calendar picks the season, and the clock picks morning or evening.
+private enum GachaponScene: String {
+    case springMorning = "SpringMorning"
+    case springEvening = "SpringEvening"
+    case autumnEvening = "AutumnEvening"
+    case winterMorning = "WinterMorning"
+    case winterEvening = "WinterEvening"
+
+    init(date: Date) {
+        let isMorning = Daypart(date: date) == .morning
+        switch Calendar(identifier: .gregorian).component(.month, from: date) {
+        case 3...5: self = isMorning ? .springMorning : .springEvening
+        // Summer has no art yet, so it borrows spring's.
+        case 6...8: self = isMorning ? .springMorning : .springEvening
+        // Autumn mornings have no art yet, so they borrow the evening's.
+        case 9...11: self = .autumnEvening
+        default: self = isMorning ? .winterMorning : .winterEvening
+        }
+    }
+}
+
 /// The gachapon art made for iPhone Duo, and where things sit in it, in its own pixels.
 private struct DuoGachaponArt {
     var asset: String
@@ -300,46 +323,34 @@ private struct DuoGachaponArt {
     var badgeCenter: CGPoint
     var badgeSize: CGFloat
 
-    /// Cherry blossoms in the morning, autumn night the rest of the day.
-    static func art(isOpen: Bool, daypart: Daypart) -> DuoGachaponArt {
-        switch (daypart, isOpen) {
-        case (.morning, true): .openMorning
-        case (.morning, false): .closedMorning
-        case (_, true): .open
-        case (_, false): .closed
+    static func art(for scene: GachaponScene, isOpen: Bool) -> DuoGachaponArt {
+        if isOpen {
+            return DuoGachaponArt(
+                asset: "GachaponDuoOpen" + scene.rawValue,
+                size: CGSize(width: 1536, height: 1024),
+                knobCenter: CGPoint(x: 413, y: 626), knobRadius: 59,
+                chuteTop: CGPoint(x: 413, y: 743), chuteFloor: CGPoint(x: 413, y: 780),
+                badgeCenter: CGPoint(x: 413, y: 745), badgeSize: 220
+            )
         }
-    }
-
-    static let closed = DuoGachaponArt(
-        asset: "GachaponDuoClosed",
-        size: CGSize(width: 1024, height: 1536),
-        knobCenter: CGPoint(x: 511.5, y: 876), knobRadius: 83,
-        chuteTop: CGPoint(x: 512, y: 1040), chuteFloor: CGPoint(x: 512, y: 1092),
-        badgeCenter: CGPoint(x: 512, y: 1030), badgeSize: 280
-    )
-
-    static let closedMorning = DuoGachaponArt(
-        asset: "GachaponDuoClosedMorning",
-        size: CGSize(width: 1024, height: 1536),
-        knobCenter: CGPoint(x: 516, y: 811.5), knobRadius: 78,
-        chuteTop: CGPoint(x: 515, y: 965), chuteFloor: CGPoint(x: 515, y: 1018),
-        badgeCenter: CGPoint(x: 515, y: 962), badgeSize: 270
-    )
-
-    static let open = DuoGachaponArt(
-        asset: "GachaponDuoOpen",
-        size: CGSize(width: 1536, height: 1024),
-        knobCenter: CGPoint(x: 413, y: 626), knobRadius: 59,
-        chuteTop: CGPoint(x: 413, y: 743), chuteFloor: CGPoint(x: 413, y: 780),
-        badgeCenter: CGPoint(x: 413, y: 745), badgeSize: 220
-    )
-
-    /// The same composition as the night landscape.
-    static let openMorning: DuoGachaponArt = {
-        var art = DuoGachaponArt.open
-        art.asset = "GachaponDuoOpenMorning"
+        var art = DuoGachaponArt(
+            asset: "GachaponDuoClosed" + scene.rawValue,
+            size: CGSize(width: 1024, height: 1536),
+            knobCenter: CGPoint(x: 516, y: 811.5), knobRadius: 78,
+            chuteTop: CGPoint(x: 515, y: 965), chuteFloor: CGPoint(x: 515, y: 1018),
+            badgeCenter: CGPoint(x: 515, y: 962), badgeSize: 270
+        )
+        if scene == .autumnEvening {
+            // Drawn first, with a slightly larger machine set lower down.
+            art.knobCenter = CGPoint(x: 511.5, y: 876)
+            art.knobRadius = 83
+            art.chuteTop = CGPoint(x: 512, y: 1040)
+            art.chuteFloor = CGPoint(x: 512, y: 1092)
+            art.badgeCenter = CGPoint(x: 512, y: 1030)
+            art.badgeSize = 280
+        }
         return art
-    }()
+    }
 }
 
 private struct MachineShake: ViewModifier, Animatable {
