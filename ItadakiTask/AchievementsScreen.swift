@@ -7,7 +7,10 @@ struct AchievementsScreen: View {
     var collectionCharacters: [CollectionCharacter]
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedAchievement: Achievement?
+    /// Used instead of the sheet on iPhone Duo's open screen, where a sheet is a small window.
+    @State private var fullScreenAchievement: Achievement?
     #if DEBUG
     @State private var replayAchievement: Achievement?
     #endif
@@ -24,7 +27,11 @@ struct AchievementsScreen: View {
                         VStack(spacing: 8) {
                             Button {
                                 guard achievement.isUnlocked else { return }
-                                selectedAchievement = achievement
+                                if horizontalSizeClass == .regular {
+                                    fullScreenAchievement = achievement
+                                } else {
+                                    selectedAchievement = achievement
+                                }
                             } label: {
                                 AchievementBadgeCell(
                                     achievement: achievement,
@@ -81,6 +88,14 @@ struct AchievementsScreen: View {
                 )
                     .presentationDetents([.large])
                     .presentationBackground(Color(red: 0.98, green: 0.91, blue: 0.80))
+            }
+            .fullScreenCover(item: $fullScreenAchievement) { achievement in
+                AchievementDetailView(
+                    achievement: achievement,
+                    isRewardCollected: collectedUnlockIDs.contains(achievement.id),
+                    customerMet: customerMet(for: achievement),
+                    onBack: { fullScreenAchievement = nil }
+                )
             }
             #if DEBUG
             .fullScreenCover(item: $replayAchievement) { achievement in
@@ -174,6 +189,8 @@ struct AchievementDetailView: View {
     var achievement: Achievement
     var isRewardCollected: Bool
     var customerMet: CollectionCharacter?
+    /// Set when shown full screen, which has no swipe down to close.
+    var onBack: (() -> Void)?
 
     private var ink: Color {
         Color(red: 0.13, green: 0.08, blue: 0.05)
@@ -185,9 +202,12 @@ struct AchievementDetailView: View {
 
     var body: some View {
         if UIImage(named: AchievementDetailImage.assetName(for: achievement)) != nil {
-            AchievementDetailImage(achievement: achievement, unlockedText: unlockedDateText)
+            AchievementDetailImage(achievement: achievement, unlockedText: unlockedDateText, onBack: onBack)
         } else {
             drawnDetail
+                .overlay(alignment: .topLeading) {
+                    if let onBack { PosterBackButton(action: onBack) }
+                }
         }
     }
 
@@ -492,6 +512,7 @@ struct AchievementDetailView: View {
 private struct AchievementDetailImage: View {
     var achievement: Achievement
     var unlockedText: String
+    var onBack: (() -> Void)?
 
     /// Size of the source illustrations, in pixels.
     private static let designSize = CGSize(width: 850, height: 1850)
@@ -516,6 +537,28 @@ private struct AchievementDetailImage: View {
         "take-care": 1632,
         "good-company": 1553
     ]
+    /// The gap between the quote and the first box, per achievement, in source pixels.
+    /// iPhone Duo's open screen shows the art above it on the left and the details on the right.
+    private static let detailsTop: [String: CGFloat] = [
+        "first-bite": 1049,
+        "full-plate": 1049,
+        "chefs-special": 1054,
+        "three-day-streak": 1051,
+        "seven-day-streak": 1084,
+        "fourteen-day-streak": 1052,
+        "thirty-day-streak": 1088,
+        "sixty-day-streak": 1089,
+        "hundred-day-streak": 1180,
+        "sushi-regular": 1197,
+        "sushi-lover": 1175,
+        "omakase-master": 1224,
+        "healthy-bite": 1122,
+        "active-sushi": 1196,
+        "on-the-grind": 1233,
+        "brain-food": 1229,
+        "take-care": 1198,
+        "good-company": 1126
+    ]
 
     static func assetName(for achievement: Achievement) -> String {
         achievement.definition.badgeAssetName + "Detail"
@@ -523,34 +566,56 @@ private struct AchievementDetailImage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // Keeps the portrait page at phone proportions on iPhone Duo's open screen.
-            let width = min(proxy.size.width, 480)
-            let scale = width / Self.designSize.width
-            let height = Self.designSize.height * scale
+            let screen = WideStageMetrics.fullSize(proxy)
 
-            ScrollView(showsIndicators: false) {
-                Image(Self.assetName(for: achievement))
-                    .resizable()
-                    .frame(width: width, height: height)
-                    .overlay(alignment: .topLeading) {
-                        if let dateY = Self.unlockedY[achievement.id] {
-                            Text(unlockedText)
-                                .font(.system(size: 25 * scale, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color(red: 0.36, green: 0.18, blue: 0.08))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .frame(width: 400 * scale, height: 40 * scale, alignment: .leading)
-                                .offset(x: Self.unlockedX * scale, y: dateY * scale - 20 * scale)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(accessibilitySummary)
-                    .frame(maxWidth: .infinity)
+            if PosterSpread<EmptyView>.fits(screen) {
+                PosterSpread(
+                    asset: Self.assetName(for: achievement),
+                    detailsTop: Self.detailsTop[achievement.id] ?? 1100,
+                    size: screen,
+                    poster: poster
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilitySummary)
+                .ignoresSafeArea()
+            } else {
+                ScrollView(showsIndicators: false) {
+                    poster(scale: PosterPage.width(in: screen) / Self.designSize.width)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(accessibilitySummary)
+                        .frame(maxWidth: .infinity)
+                }
+                .background {
+                    PosterBackdrop(asset: Self.assetName(for: achievement))
+                        .ignoresSafeArea()
+                }
             }
         }
-        .ignoresSafeArea(edges: .bottom)
-        .preferredColorScheme(.light)
+        .ignoresSafeArea(edges: onBack == nil ? .bottom : .all)
+        .overlay(alignment: .topLeading) {
+            if let onBack { PosterBackButton(action: onBack) }
+        }
+        // Full screen, dark turns the status bar text white over the artwork.
+        .preferredColorScheme(onBack == nil ? .light : .dark)
+    }
+
+    /// The whole illustration with the date written in, at any size.
+    private func poster(scale: CGFloat) -> some View {
+        Image(Self.assetName(for: achievement))
+            .resizable()
+            .frame(width: Self.designSize.width * scale, height: Self.designSize.height * scale)
+            .overlay(alignment: .topLeading) {
+                if let dateY = Self.unlockedY[achievement.id] {
+                    Text(unlockedText)
+                        .font(.system(size: 25 * scale, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.36, green: 0.18, blue: 0.08))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: 400 * scale, height: 40 * scale, alignment: .leading)
+                        .offset(x: Self.unlockedX * scale, y: dateY * scale - 20 * scale)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 
     private var accessibilitySummary: String {

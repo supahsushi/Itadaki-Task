@@ -686,3 +686,114 @@ struct WideTile: ViewModifier {
         )
     }
 }
+
+/// Sizing for the tall character and achievement illustrations (850 x 1850 pixels).
+enum PosterPage {
+    static let designSize = CGSize(width: 850, height: 1850)
+
+    /// Fills a phone screen. On iPhone Duo's open screen held upright, fits the whole page instead.
+    static func width(in screen: CGSize) -> CGFloat {
+        guard screen.width > 480 else { return screen.width }
+        return min(480, screen.height * designSize.width / designSize.height)
+    }
+}
+
+/// A tall illustration opened like a book for iPhone Duo's open screen:
+/// the character on the left, the detail boxes on the right.
+struct PosterSpread<Poster: View>: View {
+    var asset: String
+    /// Where the detail boxes start, in source pixels.
+    var detailsTop: CGFloat
+    var size: CGSize
+    /// Draws the whole illustration at a scale.
+    var poster: (CGFloat) -> Poster
+
+    /// The detail boxes sit inside these source columns; the rest is scenery.
+    private let detailsColumns: ClosedRange<CGFloat> = 22...828
+    /// Keeps the boxes below the clock and battery in the top right corner.
+    private let statusHeight: CGFloat = 112
+    private let margin: CGFloat = 16
+
+    static func fits(_ screen: CGSize) -> Bool {
+        screen.width > 600 && screen.width > screen.height
+    }
+
+    var body: some View {
+        let page = PosterPage.designSize
+        let heroWidth = size.width * 0.47
+        let heroScale = max(size.height / detailsTop, heroWidth / page.width)
+
+        let columnWidth = size.width - heroWidth
+        let sourceWidth = detailsColumns.upperBound - detailsColumns.lowerBound
+        let sourceHeight = page.height - detailsTop
+        let room = size.height - statusHeight - margin
+        let detailsScale = min((columnWidth - margin * 2) / sourceWidth, room / sourceHeight)
+        let detailsSize = CGSize(width: sourceWidth * detailsScale, height: sourceHeight * detailsScale)
+
+        ZStack(alignment: .topLeading) {
+            PosterBackdrop(asset: asset)
+                .frame(width: size.width, height: size.height)
+                .clipped()
+
+            poster(heroScale)
+                .offset(x: (heroWidth - page.width * heroScale) / 2)
+                .frame(width: heroWidth, height: size.height, alignment: .topLeading)
+                .clipped()
+                .shadow(color: .black.opacity(0.45), radius: 14, x: 4)
+
+            poster(detailsScale)
+                .offset(x: -detailsColumns.lowerBound * detailsScale, y: -detailsTop * detailsScale)
+                .frame(width: detailsSize.width, height: detailsSize.height, alignment: .topLeading)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(WidePalette.woodEdge, lineWidth: 3)
+                }
+                .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+                .offset(
+                    x: heroWidth + (columnWidth - detailsSize.width) / 2,
+                    y: statusHeight + (room - detailsSize.height) / 2
+                )
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .clipped()
+    }
+}
+
+/// The illustration itself, softly blurred and dimmed, for the space around a page.
+struct PosterBackdrop: View {
+    var asset: String
+
+    var body: some View {
+        GeometryReader { proxy in
+            Image(asset)
+                .resizable()
+                .scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .blur(radius: 24, opaque: true)
+                .overlay(WidePalette.darkWood.opacity(0.45))
+                .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The round back button over a full-screen illustration. Place it inside the safe area.
+struct PosterBackButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .black))
+                .foregroundStyle(Color(red: 0.24, green: 0.12, blue: 0.06))
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(Color(red: 1.0, green: 0.92, blue: 0.80)))
+                .overlay(Circle().stroke(Color.white.opacity(0.80), lineWidth: 2))
+                .shadow(color: .black.opacity(0.24), radius: 8, y: 4)
+        }
+        .accessibilityLabel("Back")
+        .padding(.leading, 10)
+        .padding(.top, 8)
+    }
+}

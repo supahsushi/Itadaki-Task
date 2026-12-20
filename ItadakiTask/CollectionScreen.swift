@@ -699,6 +699,23 @@ private struct ProfileCardImage: View {
         "sushi-roll-the-librarian": 1666,
         "lobster-crab-the-sumo-bros": 1666
     ]
+    /// The gap between the quote and the About box, per character, in source pixels.
+    /// iPhone Duo's open screen shows the art above it on the left and the details on the right.
+    private static let detailsTop: [String: CGFloat] = [
+        "tuna-the-gamer": 1022,
+        "salmon-the-food-tester": 1000,
+        "tamago-the-chill-one": 1004,
+        "uni-the-fancy-foodie": 1030,
+        "unagi-the-surfer": 1044,
+        "mackerel-the-photographer": 999,
+        "squid-the-dj": 1047,
+        "yellowtail-the-traveler": 1205,
+        "scallop-the-fisherman": 1060,
+        "mama-roe-the-shopper": 1171,
+        "red-snapper-the-taiko-master": 1164,
+        "sushi-roll-the-librarian": 1110,
+        "lobster-crab-the-sumo-bros": 1131
+    ]
 
     static func assetName(for character: CollectionCharacter) -> String {
         character.artworkAssetName + "Profile"
@@ -711,57 +728,45 @@ private struct ProfileCardImage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // Keeps the portrait page at phone proportions on iPhone Duo's open screen.
-            let width = min(proxy.size.width, 480)
+            let screen = WideStageMetrics.fullSize(proxy)
+            let isSpread = PosterSpread<EmptyView>.fits(screen)
+            let width = PosterPage.width(in: screen)
             let scale = width / Self.designSize.width
             let height = Self.designSize.height * scale
-            let dateY = (Self.firstVisitedY[character.id] ?? 1670) * scale
 
             ZStack(alignment: .topLeading) {
                 // Double-tap (or pinch) to zoom so the small painted text is readable.
-                ZoomableScrollView(contentSize: CGSize(width: width, height: height)) { zoomed in
+                ZoomableScrollView(contentSize: isSpread ? screen : CGSize(width: width, height: height)) { zoomed in
                     isZoomed = zoomed
                     if zoomed {
                         learnedZoom = true
                         withAnimation(.easeOut(duration: 0.2)) { showingZoomHint = false }
                     }
                 } content: {
-                    Image(Self.assetName(for: character))
-                        .resizable()
-                        .frame(width: width, height: height)
-                        .overlay(alignment: .topLeading) {
-                            Text(firstVisitedText)
-                                .font(.system(size: 27 * scale, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color(red: 0.36, green: 0.18, blue: 0.08))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                                .frame(width: 300 * scale, alignment: .leading)
-                                .frame(height: 40 * scale)
-                                .offset(x: Self.firstVisitedX * scale, y: dateY - 20 * scale)
-                                .accessibilityHidden(true)
+                    Group {
+                        if isSpread {
+                            PosterSpread(
+                                asset: Self.assetName(for: character),
+                                detailsTop: Self.detailsTop[character.id] ?? 1060,
+                                size: screen,
+                                poster: poster
+                            )
+                        } else {
+                            poster(scale: scale)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(accessibilitySummary)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilitySummary)
                 }
-                .frame(width: width)
+                .frame(width: isSpread ? screen.width : width)
                 .frame(maxWidth: .infinity)
                 .ignoresSafeArea()
-                // Dark beside a narrower page, so the white status bar text stays readable.
-                .background((proxy.size.width > width ? WidePalette.wood : Color(red: 0.99, green: 0.92, blue: 0.84)).ignoresSafeArea())
-
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .black))
-                        .foregroundStyle(Color(red: 0.24, green: 0.12, blue: 0.06))
-                        .frame(width: 42, height: 42)
-                        .background(Circle().fill(Color(red: 1.0, green: 0.92, blue: 0.80)))
-                        .overlay(Circle().stroke(Color.white.opacity(0.80), lineWidth: 2))
-                        .shadow(color: .black.opacity(0.24), radius: 8, y: 4)
+                .background {
+                    PosterBackdrop(asset: Self.assetName(for: character))
+                        .ignoresSafeArea()
                 }
-                .accessibilityLabel("Back")
-                // The ZStack already sits inside the safe area, so this is just below the status bar.
-                .padding(.leading, 10)
-                .padding(.top, 8)
+
+                PosterBackButton(action: onBack)
 
                 if showingZoomHint {
                     zoomHint
@@ -778,6 +783,26 @@ private struct ProfileCardImage: View {
             guard !learnedZoom else { return }
             withAnimation(.easeOut(duration: 0.3).delay(0.4)) { showingZoomHint = true }
         }
+    }
+
+    /// The whole illustration with the date written in, at any size.
+    private func poster(scale: CGFloat) -> some View {
+        let dateY = (Self.firstVisitedY[character.id] ?? 1670) * scale
+
+        return Image(Self.assetName(for: character))
+            .resizable()
+            .frame(width: Self.designSize.width * scale, height: Self.designSize.height * scale)
+            .overlay(alignment: .topLeading) {
+                Text(firstVisitedText)
+                    .font(.system(size: 27 * scale, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.36, green: 0.18, blue: 0.08))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 300 * scale, alignment: .leading)
+                    .frame(height: 40 * scale)
+                    .offset(x: Self.firstVisitedX * scale, y: dateY - 20 * scale)
+                    .accessibilityHidden(true)
+            }
     }
 
     private var zoomHint: some View {
