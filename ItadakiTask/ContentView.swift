@@ -396,6 +396,7 @@ struct ContentView: View {
             migrateCollectionUnlocksIfNeeded()
             presentNextPendingCustomerArrivalIfNeeded()
             presentNextPendingAchievementUnlockIfNeeded()
+            askForNameIfNeeded()
             Task {
                 await PremiumStore.shared.start()
                 syncRemindersWithPremium()
@@ -425,11 +426,12 @@ struct ContentView: View {
                 welcomeCustomerArrival(character)
             }
         }
-        .alert("What is the customer's name?", isPresented: $showingNamePrompt) {
-            TextField("Customer name", text: $draftName)
+        .alert("What's your name?", isPresented: $showingNamePrompt) {
+            TextField("Name", text: $draftName)
+                .textInputAutocapitalization(.words)
             Button("Start order") {
-                let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-                customerName = trimmed.isEmpty ? "Chef's Guest" : trimmed
+                // Left blank, the app shows "Chef's Guest".
+                customerName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
                 hasAskedCustomerName = true
             }
         } message: {
@@ -930,6 +932,16 @@ struct ContentView: View {
         sushiAchievementStates = Self.encoded(result.states)
         sushiPendingAchievementUnlocks = Self.encoded(result.pendingUnlockIDs)
         sushiUnlockedAchievements = Self.encoded(Set(result.states.filter(\.isUnlocked).map(\.id)))
+    }
+
+    /// Asks for a name once, the first time the app opens. Anyone who already set one isn't asked.
+    private func askForNameIfNeeded() {
+        // Runs after any pending reward screen is set, so the question never competes with one.
+        DispatchQueue.main.async {
+            guard !hasAskedCustomerName, customerName.isEmpty else { return }
+            guard currentAchievementUnlock == nil, currentCustomerArrival == nil, activeScreen == nil else { return }
+            showingNamePrompt = true
+        }
     }
 
     private func presentNextPendingAchievementUnlockIfNeeded() {
