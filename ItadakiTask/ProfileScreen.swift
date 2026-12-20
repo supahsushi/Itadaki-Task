@@ -4,10 +4,10 @@ import SwiftUI
 /// Positions are in the artwork's own pixels (853 × 1844).
 struct ProfileScreen: View {
     @Binding var name: String
-    var levelInfo: StreakLevelInfo
+    var levelInfo: LevelInfo
     var totalSushiEaten: Int
     var eatenToday: Int
-    var mealLimit: Int
+    var openCount: Int
     var achievements: [Achievement]
     var characters: [CollectionCharacter]
     var navigate: (AddTaskMenuDestination) -> Void
@@ -62,29 +62,13 @@ struct ProfileScreen: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let frame = filledFrame(container: proxy.size)
-            let mapper = ArtworkMapper(frame: frame, artworkSize: Self.artworkSize)
-
-            ZStack(alignment: .topLeading) {
-                ArtworkBackground(name: "HomeProfile", artworkSize: Self.artworkSize)
-
-                ProfileStreakLevelOverlay(name: displayName, levelInfo: levelInfo, layout: Self.headerLayout, mapper: mapper)
-                MealCountOverlay(eatenCount: eatenToday, maxCount: mealLimit, layout: Self.headerLayout, mapper: mapper)
-
-                nameplate(mapper: mapper)
-                levelCard(mapper: mapper)
-                streakCard(mapper: mapper)
-                totalCard(mapper: mapper)
-                collectionRows(mapper: mapper)
-                premiumButton(mapper: mapper)
-                restoreButton(mapper: mapper)
-                alarmButton(mapper: mapper)
-                navigationZones(mapper: mapper)
+            if WideStageMetrics.isWide(proxy) {
+                wideProfile
+            } else {
+                phoneProfile
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(.keyboard)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showingPremium) {
             PremiumSheet()
@@ -110,6 +94,33 @@ struct ProfileScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var phoneProfile: some View {
+        GeometryReader { proxy in
+            let frame = filledFrame(container: proxy.size)
+            let mapper = ArtworkMapper(frame: frame, artworkSize: Self.artworkSize)
+
+            ZStack(alignment: .topLeading) {
+                ArtworkBackground(name: "HomeProfile", artworkSize: Self.artworkSize)
+
+                ProfileLevelOverlay(name: displayName, levelInfo: levelInfo, layout: Self.headerLayout, mapper: mapper)
+                MealCountOverlay(eatenCount: eatenToday, layout: Self.headerLayout, mapper: mapper)
+
+                nameplate(mapper: mapper)
+                levelCard(mapper: mapper)
+                todoCard(mapper: mapper)
+                totalCard(mapper: mapper)
+                collectionRows(mapper: mapper)
+                premiumButton(mapper: mapper)
+                restoreButton(mapper: mapper)
+                alarmButton(mapper: mapper)
+                navigationZones(mapper: mapper)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
     }
 
     private var displayName: String {
@@ -169,13 +180,36 @@ struct ProfileScreen: View {
         .accessibilityLabel("Level \(levelInfo.level). \(nextLevelText)")
     }
 
-    private func streakCard(mapper: ArtworkMapper) -> some View {
-        let days = levelInfo.streakDays
-        return text("\(days) \(days == 1 ? "day" : "days")", size: 46 * mapper.scale, weight: .black)
-            .frame(width: 300 * mapper.scale)
-            .position(mapper.point(CGPoint(x: 640, y: 928)))
-            .allowsHitTesting(false)
-            .accessibilityLabel("Current streak, \(days) days")
+    /// The art paints a "Current Streak" tab here, which is covered with a to-do one.
+    private func todoCard(mapper: ArtworkMapper) -> some View {
+        let scale = mapper.scale
+        let tab = mapper.rect(CGRect(x: 504, y: 826, width: 254, height: 58))
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 10 * scale) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 28 * scale, weight: .black))
+                    .foregroundStyle(Color(red: 0.80, green: 0.07, blue: 0.17))
+                text("To Do", size: 27 * scale, weight: .bold)
+            }
+            .frame(width: tab.width, height: tab.height)
+            .background(Color(red: 0.96, green: 0.76, blue: 0.48), in: RoundedRectangle(cornerRadius: 8 * scale))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8 * scale)
+                    .strokeBorder(Color(red: 0.62, green: 0.34, blue: 0.14), lineWidth: 3 * scale)
+            )
+            .position(x: tab.midX, y: tab.midY)
+
+            text(openText, size: 46 * scale, weight: .black)
+                .frame(width: 300 * scale)
+                .position(mapper.point(CGPoint(x: 640, y: 928)))
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("To do, \(openText)")
+    }
+
+    private var openText: String {
+        openCount == 0 ? "All done" : "\(openCount) \(openCount == 1 ? "task" : "tasks")"
     }
 
     private func totalCard(mapper: ArtworkMapper) -> some View {
@@ -345,11 +379,110 @@ struct ProfileScreen: View {
         }
     }
 
+    // MARK: iPhone Duo
+
+    private var wideProfile: some View {
+        WideStage(
+            scene: .profile,
+            selected: .home,
+            header: GachaponHeader(name: displayName, levelInfo: levelInfo, eatenCount: eatenToday),
+            navigate: { destination in
+                if let destination { navigate(destination) } else { dismiss() }
+            }
+        ) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 10) {
+                    Button {
+                        draftName = name
+                        showingNameEditor = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            text(displayName, size: 24, weight: .black)
+                            Image(systemName: "pencil.circle.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(WidePalette.pink)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit name, \(displayName)")
+
+                    HStack(spacing: 10) {
+                        wideStat("Level \(levelInfo.level)", caption: nextLevelText, icon: "star.fill")
+                        wideStat(openText, caption: "To do", icon: "checklist")
+                    }
+                    wideStat("\(totalSushiEaten) sushi", caption: "Total sushi eaten", icon: "fork.knife")
+                    HStack(spacing: 10) {
+                        Button { navigate(.achievements) } label: {
+                            wideStat("\(achievements.filter(\.isUnlocked).count) / \(achievements.count)", caption: "Badges earned", icon: "trophy.fill")
+                        }
+                        Button { navigate(.collection) } label: {
+                            wideStat("\(characters.filter(\.isUnlocked).count) / \(characters.count)", caption: "Customers met", icon: "person.2.fill")
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { showingPremium = true } label: {
+                        Label(
+                            premium.isPremium ? "Premium Unlocked" : "Unlock Premium",
+                            systemImage: premium.isPremium ? "checkmark.seal.fill" : "crown.fill"
+                        )
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background((premium.isPremium ? Color(red: 0.12, green: 0.50, blue: 0.30) : WidePalette.pink).gradient, in: Capsule())
+                    }
+                    Button { showingAlarms = true } label: {
+                        Label(
+                            premium.isPremium ? ChefAlarm.displayName(for: ChefAlarm.selected) : "Chef Alarm Sounds",
+                            systemImage: "bell.and.waves.left.and.right.fill"
+                        )
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(Self.ink)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .modifier(WideTile())
+                    }
+                    .accessibilityLabel("Chef alarm sounds")
+                    Button {
+                        Task { await restore() }
+                    } label: {
+                        Text(isRestoring ? "Restoring…" : "Restore Purchase")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .underline()
+                            .foregroundStyle(Self.softInk)
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(isRestoring)
+                }
+                .buttonStyle(.plain)
+                .padding(14)
+            }
+        }
+    }
+
+    private func wideStat(_ value: String, caption: String, icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(WidePalette.pink)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                text(value, size: 19, weight: .black)
+                text(caption, size: 13, weight: .semibold, color: Self.softInk)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .modifier(WideTile())
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Helpers
 
     private var nextLevelText: String {
-        guard let daysLeft = levelInfo.daysToNextLevel else { return "Max level!" }
-        return "\(daysLeft) \(daysLeft == 1 ? "day" : "days") to Lv. \(levelInfo.level + 1)"
+        guard let tasksLeft = levelInfo.tasksToNextLevel else { return "Max level!" }
+        return "\(tasksLeft) \(tasksLeft == 1 ? "task" : "tasks") to Lv. \(levelInfo.level + 1)"
     }
 
     private func text(_ string: String, size: CGFloat, weight: Font.Weight, color: Color = ink) -> some View {

@@ -171,10 +171,27 @@ struct PremiumSheet: View {
     private let pink = Color(red: 1.0, green: 0.22, blue: 0.50)
 
     var body: some View {
-        VStack(spacing: 18) {
+        // The details scroll when the half-height sheet is too short; the buy button always shows.
+        ScrollView {
+            details
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            actions
+        }
+        // iPhone Duo's status area sits beside the screen, not over the sheet.
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .background(Color(red: 0.99, green: 0.92, blue: 0.84).ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .task { await store.loadProduct() }
+        .preferredColorScheme(.light)
+    }
+
+    private var details: some View {
+        VStack(spacing: 14) {
             Text("🔔🍣")
-                .font(.system(size: 54))
-                .padding(.top, 28)
+                .font(.system(size: 40))
+                .padding(.top, 24)
 
             VStack(spacing: 6) {
                 Text("Itadaki Premium")
@@ -189,14 +206,20 @@ struct PremiumSheet: View {
                 feature("checklist", "Unlimited active tasks (Free includes 3)")
                 feature("alarm.fill", "Scheduled reminders at each task's time")
                 feature("speaker.wave.2.fill", "Chef's custom notification sound")
-                feature("repeat", "Works with Daily, Weekdays, and Weekends tasks")
+                feature("repeat", "Works with one-time and repeating tasks")
                 feature("infinity", "Pay once, yours forever")
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 18))
             .padding(.horizontal, 20)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 12)
+    }
 
+    private var actions: some View {
+        VStack(spacing: 12) {
             if store.isPremium {
                 Label("Premium unlocked", systemImage: "checkmark.seal.fill")
                     .font(.system(size: 18, weight: .black, design: .rounded))
@@ -253,14 +276,10 @@ struct PremiumSheet: View {
             .font(.system(size: 12, weight: .bold, design: .rounded))
             .foregroundStyle(.secondary)
             #endif
-
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
         .background(Color(red: 0.99, green: 0.92, blue: 0.84).ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .task { await store.loadProduct() }
-        .preferredColorScheme(.light)
     }
 
     private func feature(_ icon: String, _ text: String) -> some View {
@@ -272,6 +291,7 @@ struct PremiumSheet: View {
             Text(text)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

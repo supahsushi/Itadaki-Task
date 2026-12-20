@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		8D8C7E5C2C00000100D4A100 /* TodoList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D8C7E5B2C00000100D4A100 /* TodoList.swift */; };
+		8D8C7E5E2C00000100D4A100 /* WideStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D8C7E5D2C00000100D4A100 /* WideStage.swift */; };
 		8D8C7E352C00000100D4A100 /* ItadakiTaskApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D8C7E342C00000100D4A100 /* ItadakiTaskApp.swift */; };
 		8D8C7E372C00000100D4A100 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D8C7E362C00000100D4A100 /* ContentView.swift */; };
 		8D8C7E392C00000100D4A100 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8D8C7E382C00000100D4A100 /* Assets.xcassets */; };
@@ -27,6 +29,8 @@
 
 /* Begin PBXFileReference section */
 		8D8C7E302C00000100D4A100 /* ItadakiTask.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ItadakiTask.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D8C7E5B2C00000100D4A100 /* TodoList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoList.swift; sourceTree = "<group>"; };
+		8D8C7E5D2C00000100D4A100 /* WideStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideStage.swift; sourceTree = "<group>"; };
 		8D8C7E342C00000100D4A100 /* ItadakiTaskApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItadakiTaskApp.swift; sourceTree = "<group>"; };
 		8D8C7E362C00000100D4A100 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8D8C7E382C00000100D4A100 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -79,6 +83,8 @@
 			isa = PBXGroup;
 			children = (
 				8D8C7E342C00000100D4A100 /* ItadakiTaskApp.swift */,
+				8D8C7E5D2C00000100D4A100 /* WideStage.swift */,
+				8D8C7E5B2C00000100D4A100 /* TodoList.swift */,
 				8D8C7E362C00000100D4A100 /* ContentView.swift */,
 				8D8C7E412C00000100D4A100 /* AchievementSystem.swift */,
 				8D8C7E432C00000100D4A100 /* AchievementsScreen.swift */,
@@ -174,6 +180,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				8D8C7E352C00000100D4A100 /* ItadakiTaskApp.swift in Sources */,
+				8D8C7E5E2C00000100D4A100 /* WideStage.swift in Sources */,
+				8D8C7E5C2C00000100D4A100 /* TodoList.swift in Sources */,
 				8D8C7E372C00000100D4A100 /* ContentView.swift in Sources */,
 				8D8C7E422C00000100D4A100 /* AchievementSystem.swift in Sources */,
 				8D8C7E442C00000100D4A100 /* AchievementsScreen.swift in Sources */,

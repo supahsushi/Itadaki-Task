@@ -1,6 +1,8 @@
 # Itadaki Task
 
-A Sushi Champloo habit tracker concept for sushi lovers. Add a timed task and the chef serves nigiri to your plate. Finish the task and you get to eat it.
+A Sushi Champloo reminder and to-do list for sushi lovers. Tell Chef what you need to do, get reminded when it's due, and check it off to eat your sushi.
+
+Regular iPhones use the full painted portrait screens. iPhone Duo, closed or open, uses `WideStage`, which crops the scenes out of the same artwork and draws the board and menu live.
 
 ## Asset Slots
 

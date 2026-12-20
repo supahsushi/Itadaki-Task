@@ -19,7 +19,7 @@ struct AchievementDefinition: Identifiable, Equatable {
 
     static let all: [AchievementDefinition] = [
         AchievementDefinition(id: "first-bite", title: "First Bite", description: "You tasted momentum for the first time.", requirement: "Complete your first task", badgeAssetName: "AchievementFirstBite", target: 1, metric: .totalTasks),
-        AchievementDefinition(id: "full-plate", title: "Full Plate", description: "A beautiful little meal of finished orders.", requirement: "Complete all 10 orders in one day", badgeAssetName: "AchievementFullPlate", target: 10, metric: .bestDailyTasks),
+        AchievementDefinition(id: "full-plate", title: "Full Plate", description: "A beautiful little meal of finished orders.", requirement: "Complete 10 tasks in one day", badgeAssetName: "AchievementFullPlate", target: 10, metric: .bestDailyTasks),
         AchievementDefinition(id: "chefs-special", title: "Chef's Special", description: "Ten finished orders, served with care.", requirement: "Complete 10 tasks total", badgeAssetName: "AchievementChefsSpecial", target: 10, metric: .totalTasks),
         AchievementDefinition(id: "three-day-streak", title: "3-Day Streak", description: "Three days of showing up.", requirement: "Complete at least one task on 3 days in a row", badgeAssetName: "Achievement3DayStreak", target: 3, metric: .currentStreak),
         AchievementDefinition(id: "seven-day-streak", title: "7-Day Streak", description: "One whole week of steady visits.", requirement: "Complete at least one task on 7 days in a row", badgeAssetName: "Achievement7DayStreak", target: 7, metric: .currentStreak),

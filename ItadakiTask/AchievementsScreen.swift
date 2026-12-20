@@ -523,7 +523,8 @@ private struct AchievementDetailImage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
+            // Keeps the portrait page at phone proportions on iPhone Duo's open screen.
+            let width = min(proxy.size.width, 480)
             let scale = width / Self.designSize.width
             let height = Self.designSize.height * scale
 
@@ -545,6 +546,7 @@ private struct AchievementDetailImage: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilitySummary)
+                    .frame(maxWidth: .infinity)
             }
         }
         .ignoresSafeArea(edges: .bottom)

@@ -3,9 +3,8 @@ import SwiftUI
 /// Live values for the name and sushi-count panels painted empty in the gachapon art.
 struct GachaponHeader {
     var name: String
-    var levelInfo: StreakLevelInfo
+    var levelInfo: LevelInfo
     var eatenCount: Int
-    var maxCount: Int
 }
 
 struct GachaponUnlockView: View {
@@ -21,6 +20,13 @@ struct GachaponUnlockView: View {
     @State private var canCollect = false
 
     var body: some View {
+        PhoneArtStage(backdrop: "achievement_gachapon") {
+            machine
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var machine: some View {
         GeometryReader { proxy in
             ZStack {
                 Image("achievement_gachapon")
@@ -38,7 +44,6 @@ struct GachaponUnlockView: View {
                     )
 
                 Color.black.opacity(0.10)
-                    .ignoresSafeArea()
 
                 if let header {
                     let layout = HomeArtworkLayout.gachapon
@@ -46,8 +51,8 @@ struct GachaponUnlockView: View {
                         frame: filledArtworkFrame(container: proxy.size, artwork: layout.artworkSize),
                         artworkSize: layout.artworkSize
                     )
-                    ProfileStreakLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: layout, mapper: mapper)
-                    MealCountOverlay(eatenCount: header.eatenCount, maxCount: header.maxCount, layout: layout, mapper: mapper)
+                    ProfileLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: layout, mapper: mapper)
+                    MealCountOverlay(eatenCount: header.eatenCount, layout: layout, mapper: mapper)
                 }
 
                 KnobTurnOverlay(isTurning: knobTurns, size: proxy.size)
@@ -59,13 +64,8 @@ struct GachaponUnlockView: View {
                 rewardTextLayer(size: proxy.size)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .ignoresSafeArea()
             .onAppear(perform: runSequence)
         }
-        // Measure the whole screen, not just the safe area, so the art fills it
-        // (no black strip) and the animation positions line up with the painted machine.
-        .ignoresSafeArea()
-        .preferredColorScheme(.dark)
     }
 
     /// Where the aspect-filled background art lands on screen.

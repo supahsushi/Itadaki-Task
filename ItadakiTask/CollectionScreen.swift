@@ -711,7 +711,8 @@ private struct ProfileCardImage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
+            // Keeps the portrait page at phone proportions on iPhone Duo's open screen.
+            let width = min(proxy.size.width, 480)
             let scale = width / Self.designSize.width
             let height = Self.designSize.height * scale
             let dateY = (Self.firstVisitedY[character.id] ?? 1670) * scale
@@ -742,8 +743,11 @@ private struct ProfileCardImage: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(accessibilitySummary)
                 }
+                .frame(width: width)
+                .frame(maxWidth: .infinity)
                 .ignoresSafeArea()
-                .background(Color(red: 0.99, green: 0.92, blue: 0.84).ignoresSafeArea())
+                // Dark beside a narrower page, so the white status bar text stays readable.
+                .background((proxy.size.width > width ? WidePalette.wood : Color(red: 0.99, green: 0.92, blue: 0.84)).ignoresSafeArea())
 
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")

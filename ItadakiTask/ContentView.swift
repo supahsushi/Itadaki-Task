@@ -1,13 +1,28 @@
+import Combine
 import SwiftUI
 import UserNotifications
 
 struct SushiTask: Identifiable, Codable, Equatable {
-    /// Timed tasks by time of day first, then tasks with no time.
-    static func boardOrder(_ lhs: SushiTask, _ rhs: SushiTask) -> Bool {
+    /// When this is next due; repeating to-dos roll forward to their current occurrence.
+    func nextDue(now: Date) -> Date {
+        TodoSchedule.nextDue(dueDate: dueDate, recurrence: recurrence, now: now)
+    }
+
+    func section(now: Date) -> TodoSection {
+        isEaten ? .done : TodoSchedule.section(due: nextDue(now: now), hasTime: hasTime, now: now)
+    }
+
+    /// Earliest day first; within a day, timed to-dos by time, then ones with no time.
+    static func boardOrder(_ lhs: SushiTask, _ rhs: SushiTask, now: Date) -> Bool {
+        let left = lhs.nextDue(now: now)
+        let right = rhs.nextDue(now: now)
+        if !Calendar.current.isDate(left, inSameDayAs: right) {
+            return left < right
+        }
         if lhs.hasTime != rhs.hasTime {
             return lhs.hasTime
         }
-        return lhs.dueDate < rhs.dueDate
+        return left < right
     }
 
     var id = UUID()
@@ -67,50 +82,6 @@ struct SushiTask: Identifiable, Codable, Equatable {
         hasReminder = try container.decodeIfPresent(Bool.self, forKey: .hasReminder) ?? false
         isEaten = try container.decodeIfPresent(Bool.self, forKey: .isEaten) ?? false
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
-    }
-}
-
-enum TaskRecurrence: String, CaseIterable, Identifiable {
-    case none = "Never"
-    case daily = "Daily"
-    case weekdays = "Weekdays"
-    case weekends = "Weekends"
-    case weekly = "Weekly"
-    case custom = "Custom"
-
-    var id: String { rawValue }
-
-    var systemImage: String {
-        switch self {
-        case .none: "calendar.badge.plus"
-        case .daily: "arrow.trianglehead.2.clockwise"
-        case .weekdays: "calendar"
-        case .weekends: "calendar"
-        case .weekly: "calendar.badge.clock"
-        case .custom: "slider.horizontal.3"
-        }
-    }
-}
-
-extension TaskRecurrence: Codable {
-    init(from decoder: Decoder) throws {
-        let value = try decoder.singleValueContainer().decode(String.self)
-        switch value {
-        case "One time", "Never":
-            self = .none
-        case "Daily":
-            self = .daily
-        case "Weekdays":
-            self = .weekdays
-        case "Weekends":
-            self = .weekends
-        case "Weekly":
-            self = .weekly
-        case "Every 3 days", "Custom":
-            self = .custom
-        default:
-            self = .none
-        }
     }
 }
 
@@ -222,22 +193,11 @@ enum Daypart {
         }
     }
 
-    var thankAsset: String {
+    var homeLayout: HomeArtworkLayout {
         switch self {
-        case .morning, .noon:
-            "ThankNoon"
-        case .night:
-            "ThankNight"
-        }
-    }
-
-    func homeLayout(mealIsFull: Bool) -> HomeArtworkLayout {
-        switch (self, mealIsFull) {
-        case (.morning, false): .morningChef
-        case (.noon, false): .noonChef
-        case (.night, false): .nightChef
-        case (.morning, true), (.noon, true): .dayThank
-        case (.night, true): .nightThank
+        case .morning: .morningChef
+        case .noon: .noonChef
+        case .night: .nightChef
         }
     }
 }
@@ -272,7 +232,7 @@ struct HomeArtworkLayout {
     var labelFontSize: CGFloat
     var labelText: String
 
-    /// The painted task rows on the orders board (unused on the "customer is full" art).
+    /// The painted task rows on the orders board.
     var firstRowTop: CGFloat = 0
     var rowPitch: CGFloat = 0
     var rowHeight: CGFloat = 0
@@ -362,24 +322,6 @@ struct HomeArtworkLayout {
         labelCenter: CGPoint(x: 733, y: 160), labelFontSize: 21, labelText: "sushi eaten today"
     )
 
-    /// "Customer is full" art: empty name and sushi-count panels, like the Add Task art.
-    static let dayThank = thankLayout(artworkSize: CGSize(width: 851, height: 1848), meterFill: dayMeter)
-    static let nightThank = thankLayout(artworkSize: CGSize(width: 851, height: 1848), meterFill: nightMeter)
-
-    private static func thankLayout(artworkSize: CGSize, meterFill: [Color]) -> HomeArtworkLayout {
-        HomeArtworkLayout(
-            artworkSize: artworkSize,
-            profilePatch: nil,
-            nameLeadingX: 127, nameCenterY: 116, nameFontSize: 25,
-            levelCenterY: 142, levelFontSize: 20,
-            meterRect: CGRect(x: 127, y: 156, width: 93, height: 10),
-            meterFill: meterFill,
-            countPatch: nil,
-            countCenter: CGPoint(x: 772, y: 118), countFontSize: 40,
-            labelPatch: nil,
-            labelCenter: CGPoint(x: 733, y: 160), labelFontSize: 21, labelText: "sushi eaten today"
-        )
-    }
 }
 
 /// Converts artwork pixels into screen points for one fitted artwork frame.
@@ -428,100 +370,23 @@ struct ContentView: View {
     @State private var activeScreen: MenuScreen?
     @State private var showingNamePrompt = false
     @State private var draftName = ""
-    @State private var recentlyEatenTaskIDs: Set<SushiTask.ID> = []
+    /// Refreshed on a timer so to-dos become overdue, and a new day starts, while the app is open.
+    @State private var now = Date.now
+    @Environment(\.scenePhase) private var scenePhase
     @State private var currentAchievementUnlock: Achievement?
     @State private var currentCustomerArrival: CollectionCharacter?
-    private let daypart = Daypart()
+    private var daypart: Daypart { Daypart(date: now) }
+    private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     var body: some View {
         GeometryReader { proxy in
-            let backgroundAsset = mealIsFull ? daypart.thankAsset : daypart.chefAsset
-            let layout = daypart.homeLayout(mealIsFull: mealIsFull)
-            let backgroundArtworkSize = layout.artworkSize
-            let artworkFrame = fittedArtworkFrame(
-                container: proxy.size,
-                artwork: backgroundArtworkSize
-            )
-            let mapper = ArtworkMapper(frame: artworkFrame, artworkSize: layout.artworkSize)
-            let rowArea = mapper.rect(CGRect(
-                x: layout.rowMinX,
-                y: layout.firstRowTop,
-                width: layout.rowMaxX - layout.rowMinX,
-                height: layout.rowPitch * (layout.paintedRowCount - 1) + layout.rowHeight
-            ))
-            let addTaskButton = mapper.rect(layout.addTaskButton)
-
-            ZStack {
-                ArtworkBackground(name: backgroundAsset, artworkSize: backgroundArtworkSize)
-
-                ProfileStreakLevelOverlay(
-                    name: displayName,
-                    levelInfo: streakLevelInfo,
-                    layout: layout,
-                    mapper: mapper
-                )
-
-                MealCountOverlay(
-                    eatenCount: sushiEatenToday,
-                    maxCount: mealLimit,
-                    layout: layout,
-                    mapper: mapper
-                )
-
-                OrderMenuHitZones(
-                    artworkFrame: artworkFrame,
-                    openProfile: {
-                        show(.profile)
-                    },
-                    openCollection: {
-                        show(.collection)
-                    },
-                    openAchievements: {
-                        show(.achievements)
-                    }
-                ) {
-                    show(.orders)
-                }
-
-                if !mealIsFull {
-                    Button {
-                        show(.orders)
-                    } label: {
-                        Color.black.opacity(0.001)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add a Task")
-                    .frame(width: addTaskButton.width, height: addTaskButton.height)
-                    .position(x: addTaskButton.midX, y: addTaskButton.midY)
-
-                    TaskBoardView(
-                        tasks: activeTasks,
-                        daypart: daypart,
-                        mealIsFull: mealIsFull,
-                        recentlyEatenTaskIDs: recentlyEatenTaskIDs,
-                        rowHeight: layout.rowHeight * mapper.scale,
-                        rowSpacing: (layout.rowPitch - layout.rowHeight) * mapper.scale,
-                        complete: { task in
-                            complete(task)
-                        },
-                        delete: { task in
-                            delete(task)
-                        },
-                        edit: { task in
-                            activeScreen = .editing(task)
-                        },
-                        move: { source, destination in
-                            moveTask(from: source, to: destination)
-                        }
-                    )
-                    .frame(width: rowArea.width, height: rowArea.height)
-                    .position(x: rowArea.midX, y: rowArea.midY)
-                }
+            if WideStageMetrics.isWide(proxy) {
+                wideHome
+            } else {
+                phoneHome
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(.keyboard)
         .onAppear {
             loadTasks()
             resetMealIfNeeded()
@@ -536,6 +401,10 @@ struct ContentView: View {
                 syncRemindersWithPremium()
             }
         }
+        .onReceive(clock) { advanceClock(to: $0) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { advanceClock(to: .now) }
+        }
         .fullScreenCover(isPresented: activeScreenIsPresented, onDismiss: menuScreenDismissed) {
             menuScreenContent
         }
@@ -544,9 +413,8 @@ struct ContentView: View {
                 achievement: achievement,
                 header: GachaponHeader(
                     name: displayName,
-                    levelInfo: streakLevelInfo,
-                    eatenCount: sushiEatenToday,
-                    maxCount: mealLimit
+                    levelInfo: levelInfo,
+                    eatenCount: sushiEatenToday
                 )
             ) {
                 collectAchievementUnlock(achievement)
@@ -576,6 +444,110 @@ struct ContentView: View {
         }
     }
 
+    /// iPhone Duo and other short, wide screens, where the tall painted art would lose its header and menu.
+    private var wideHome: some View {
+        WideStage(
+            scene: .chef(daypart),
+            selected: .chef,
+            header: menuHeader,
+            navigate: { destination in
+                if let destination { show(destination) }
+            }
+        ) {
+            WideTodoBoard(
+                sections: boardSections,
+                daypart: daypart,
+                now: now,
+                add: { show(.orders) },
+                toggle: toggle,
+                delete: delete,
+                edit: { activeScreen = .editing($0) },
+                reorder: reorder
+            )
+        }
+    }
+
+    /// The painted portrait screen used on regular iPhones.
+    private var phoneHome: some View {
+        GeometryReader { proxy in
+            let backgroundAsset = daypart.chefAsset
+            let layout = daypart.homeLayout
+            let backgroundArtworkSize = layout.artworkSize
+            let artworkFrame = fittedArtworkFrame(
+                container: proxy.size,
+                artwork: backgroundArtworkSize
+            )
+            let mapper = ArtworkMapper(frame: artworkFrame, artworkSize: layout.artworkSize)
+            let rowArea = mapper.rect(CGRect(
+                x: layout.rowMinX,
+                y: layout.firstRowTop,
+                width: layout.rowMaxX - layout.rowMinX,
+                height: layout.rowPitch * (layout.paintedRowCount - 1) + layout.rowHeight
+            ))
+            let addTaskButton = mapper.rect(layout.addTaskButton)
+
+            ZStack {
+                ArtworkBackground(name: backgroundAsset, artworkSize: backgroundArtworkSize)
+
+                ProfileLevelOverlay(
+                    name: displayName,
+                    levelInfo: levelInfo,
+                    layout: layout,
+                    mapper: mapper
+                )
+
+                MealCountOverlay(
+                    eatenCount: sushiEatenToday,
+                    layout: layout,
+                    mapper: mapper
+                )
+
+                OrderMenuHitZones(
+                    artworkFrame: artworkFrame,
+                    openProfile: {
+                        show(.profile)
+                    },
+                    openCollection: {
+                        show(.collection)
+                    },
+                    openAchievements: {
+                        show(.achievements)
+                    }
+                ) {
+                    show(.orders)
+                }
+
+                Button {
+                    show(.orders)
+                } label: {
+                    Color.black.opacity(0.001)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a Task")
+                .frame(width: addTaskButton.width, height: addTaskButton.height)
+                .position(x: addTaskButton.midX, y: addTaskButton.midY)
+
+                TaskBoardView(
+                    sections: phoneBoardSections,
+                    showsHeaders: false,
+                    daypart: daypart,
+                    now: now,
+                    rowHeight: layout.rowHeight * mapper.scale,
+                    rowSpacing: (layout.rowPitch - layout.rowHeight) * mapper.scale,
+                    toggle: toggle,
+                    delete: delete,
+                    edit: { activeScreen = .editing($0) },
+                    reorder: reorder
+                )
+                .frame(width: rowArea.width, height: rowArea.height)
+                .position(x: rowArea.midX, y: rowArea.midY)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
+    }
+
     private var activeScreenIsPresented: Binding<Bool> {
         Binding(
             get: { activeScreen != nil },
@@ -603,7 +575,7 @@ struct ContentView: View {
     }
 
     private var menuHeader: GachaponHeader {
-        GachaponHeader(name: displayName, levelInfo: streakLevelInfo, eatenCount: sushiEatenToday, maxCount: mealLimit)
+        GachaponHeader(name: displayName, levelInfo: levelInfo, eatenCount: sushiEatenToday)
     }
 
     private func menuScreenDismissed() {
@@ -618,10 +590,10 @@ struct ContentView: View {
             case .profile:
                 ProfileScreen(
                     name: $customerName,
-                    levelInfo: streakLevelInfo,
+                    levelInfo: levelInfo,
                     totalSushiEaten: sushiTotalCompletions,
                     eatenToday: sushiEatenToday,
-                    mealLimit: mealLimit,
+                    openCount: activeTasks.count,
                     achievements: achievements,
                     characters: collectionCharacters,
                     navigate: show
@@ -675,16 +647,37 @@ struct ContentView: View {
         customerName.isEmpty ? "Chef's Guest" : customerName
     }
 
+    /// Unfinished to-dos, in the order the user dragged them into, then by due date.
     private var activeTasks: [SushiTask] {
         let order = taskOrderIndex
-        return todaysTasks.filter { !$0.isEaten }.sorted { lhs, rhs in
+        return tasks.filter { !$0.isEaten }.sorted { lhs, rhs in
             switch (order[lhs.id.uuidString], order[rhs.id.uuidString]) {
             case let (left?, right?): return left < right
             case (.some, nil): return true
             case (nil, .some): return false
-            case (nil, nil): return SushiTask.boardOrder(lhs, rhs)
+            case (nil, nil): return SushiTask.boardOrder(lhs, rhs, now: now)
             }
         }
+    }
+
+    /// Finished today, most recent first.
+    private var doneTasks: [SushiTask] {
+        tasks
+            .filter { $0.isEaten && Calendar.current.isDate($0.completedAt ?? now, inSameDayAs: now) }
+            .sorted { ($0.completedAt ?? now) > ($1.completedAt ?? now) }
+    }
+
+    private var boardSections: [TodoBoardSection] {
+        let open = Dictionary(grouping: activeTasks) { $0.section(now: now) }
+        return TodoSection.allCases.compactMap { kind in
+            let items = kind == .done ? doneTasks : open[kind] ?? []
+            return items.isEmpty ? nil : TodoBoardSection(kind: kind, tasks: items)
+        }
+    }
+
+    /// The painted board has evenly spaced rows, so it shows one list with finished to-dos last.
+    private var phoneBoardSections: [TodoBoardSection] {
+        [TodoBoardSection(kind: .today, tasks: activeTasks), TodoBoardSection(kind: .done, tasks: doneTasks)]
     }
 
     private var taskOrderIndex: [String: Int] {
@@ -692,43 +685,27 @@ struct ContentView: View {
         return Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Saves the board's new order after a drag.
-    private func moveTask(from source: Int, to destination: Int) {
-        var visible = activeTasks.map(\.id.uuidString)
-        guard visible.indices.contains(source), visible.indices.contains(destination), source != destination else { return }
-        let moved = visible.remove(at: source)
-        visible.insert(moved, at: destination)
+    /// Saves a section's new order after a drag, leaving the other sections where they were.
+    private func reorder(_ reordered: [SushiTask.ID]) {
+        var remaining = reordered.map(\.uuidString)
+        let moved = Set(remaining)
+        let visible = activeTasks.map(\.id.uuidString).map { id in
+            moved.contains(id) && !remaining.isEmpty ? remaining.removeFirst() : id
+        }
         let others = decodedStringArray(storedTaskOrder).filter { !visible.contains($0) }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
             storedTaskOrder = Self.encoded(visible + others)
         }
     }
 
-    private var todaysTasks: [SushiTask] {
-        tasks
-            .filter { shouldShowToday($0) }
-            .sorted { lhs, rhs in
-                if lhs.isEaten != rhs.isEaten {
-                    return !lhs.isEaten
-                }
-                return SushiTask.boardOrder(lhs, rhs)
-            }
+    private func advanceClock(to date: Date) {
+        let isNewDay = !Calendar.current.isDate(date, inSameDayAs: now)
+        now = date
+        if isNewDay { resetMealIfNeeded() }
     }
 
-    private var nextTask: SushiTask? {
-        activeTasks.first
-    }
-
-    private var mealLimit: Int {
-        10
-    }
-
-    private var mealIsFull: Bool {
-        sushiEatenToday >= mealLimit
-    }
-
-    private var streakLevelInfo: StreakLevelInfo {
-        StreakLevelInfo(streakDays: sushiCurrentStreak)
+    private var levelInfo: LevelInfo {
+        LevelInfo(completedCount: sushiTotalCompletions)
     }
 
     private var achievementProgressSnapshot: AchievementProgressSnapshot {
@@ -768,7 +745,7 @@ struct ContentView: View {
         let scheduler = LocalNotificationScheduler.shared
         scheduler.cancelAllReminders()
         guard PremiumStore.isPremiumCached else { return }
-        for task in tasks where task.hasReminder {
+        for task in tasks where task.hasReminder && (!task.isEaten || task.recurrence != .none) {
             scheduler.scheduleReminder(for: task)
         }
     }
@@ -792,29 +769,59 @@ struct ContentView: View {
         LocalNotificationScheduler.shared.cancelReminder(for: task)
     }
 
+    private func toggle(_ task: SushiTask) {
+        if task.isEaten {
+            reopen(task)
+        } else {
+            complete(task)
+        }
+    }
+
     private func complete(_ task: SushiTask) {
         resetMealIfNeeded()
-        guard !mealIsFull else { return }
-        guard let index = tasks.firstIndex(of: task) else { return }
-        guard !tasks[index].isEaten else { return }
+        guard let index = tasks.firstIndex(where: { $0.id == task.id }), !tasks[index].isEaten else { return }
 
         withAnimation(.spring(response: 0.48, dampingFraction: 0.72)) {
-            tasks[index].isEaten = true
             let completedAt = Date.now
+            now = completedAt
+            tasks[index].isEaten = true
             tasks[index].completedAt = completedAt
-            LocalNotificationScheduler.shared.cancelReminder(for: tasks[index])
-            sushiEatenToday = min(sushiEatenToday + 1, mealLimit)
+            // A repeating to-do keeps its reminder for the next time around.
+            if tasks[index].recurrence == .none {
+                LocalNotificationScheduler.shared.cancelReminder(for: tasks[index])
+            }
+            sushiEatenToday += 1
             recordAchievementProgress(for: tasks[index], completedAt: completedAt)
             presentNextPendingAchievementUnlockIfNeeded()
-            recentlyEatenTaskIDs.insert(task.id)
             saveTasks()
         }
+    }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-            _ = withAnimation(.easeOut(duration: 0.25)) {
-                recentlyEatenTaskIDs.remove(task.id)
+    /// Undoes a check-off and takes its sushi back. Badges already earned are kept.
+    private func reopen(_ task: SushiTask) {
+        resetMealIfNeeded()
+        guard let index = tasks.firstIndex(where: { $0.id == task.id }), tasks[index].isEaten else { return }
+
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.72)) {
+            tasks[index].isEaten = false
+            tasks[index].completedAt = nil
+            sushiEatenToday = max(0, sushiEatenToday - 1)
+            sushiTotalCompletions = max(0, sushiTotalCompletions - 1)
+
+            var categoryCounts = decodedCategoryCompletionCounts()
+            let category = tasks[index].category.rawValue
+            categoryCounts[category] = max(0, categoryCounts[category, default: 0] - 1)
+            sushiCategoryCompletionCounts = Self.encoded(categoryCounts)
+
+            if sushiEatenToday == 0 {
+                var completedDayKeys = decodedStringSet(sushiCompletedDayKeys)
+                completedDayKeys.remove(Self.localDayKey(for: .now))
+                sushiCompletedDayKeys = Self.encoded(completedDayKeys)
+                refreshCurrentStreakForToday()
             }
+            saveTasks()
         }
+        LocalNotificationScheduler.shared.scheduleReminder(for: tasks[index])
     }
 
     private func loadTasks() {
@@ -869,14 +876,6 @@ struct ContentView: View {
         if changed {
             saveTasks()
         }
-    }
-
-    private func shouldShowToday(_ task: SushiTask) -> Bool {
-        if task.isEaten {
-            guard let completedAt = task.completedAt else { return true }
-            return Calendar.current.isDateInToday(completedAt)
-        }
-        return true
     }
 
     private func shouldRecur(_ task: SushiTask, on date: Date) -> Bool {
@@ -1329,19 +1328,20 @@ struct CustomerNameText: View {
     }
 }
 
-struct StreakLevelInfo {
+struct LevelInfo {
     private static let milestones = [0, 1, 3, 7, 14, 30, 60, 100]
 
-    var streakDays: Int
+    /// To-dos finished all-time, so a level is never lost by skipping a day.
+    var completedCount: Int
 
     var level: Int {
-        Self.milestones.lastIndex(where: { streakDays >= $0 }) ?? 0
+        Self.milestones.lastIndex(where: { completedCount >= $0 }) ?? 0
     }
 
-    /// Streak days still needed to reach the next level, or nil at the top level.
-    var daysToNextLevel: Int? {
+    /// To-dos still needed to reach the next level, or nil at the top level.
+    var tasksToNextLevel: Int? {
         guard level < Self.milestones.count - 1 else { return nil }
-        return max(0, Self.milestones[level + 1] - streakDays)
+        return max(0, Self.milestones[level + 1] - completedCount)
     }
 
     var progress: Double {
@@ -1349,14 +1349,14 @@ struct StreakLevelInfo {
         let currentMilestone = Self.milestones[level]
         let nextMilestone = Self.milestones[level + 1]
         let span = max(1, nextMilestone - currentMilestone)
-        let completed = max(0, streakDays - currentMilestone)
+        let completed = max(0, completedCount - currentMilestone)
         return min(1, max(0, Double(completed) / Double(span)))
     }
 }
 
-struct ProfileStreakLevelOverlay: View {
+struct ProfileLevelOverlay: View {
     var name: String
-    var levelInfo: StreakLevelInfo
+    var levelInfo: LevelInfo
     var layout: HomeArtworkLayout
     var mapper: ArtworkMapper
 
@@ -1434,23 +1434,8 @@ struct ProfileLevelMeter: View {
     }
 }
 
-struct MealCountText: View {
-    var eatenCount: Int
-    var maxCount: Int
-
-    var body: some View {
-        Text("\(eatenCount) / \(maxCount)")
-            .font(.system(size: 23, weight: .black, design: .rounded))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-            .lineLimit(1)
-            .minimumScaleFactor(0.72)
-    }
-}
-
 struct MealCountOverlay: View {
     var eatenCount: Int
-    var maxCount: Int
     var layout: HomeArtworkLayout
     var mapper: ArtworkMapper
 
@@ -1464,7 +1449,7 @@ struct MealCountOverlay: View {
             ArtworkPatch(patch: layout.countPatch, mapper: mapper)
             ArtworkPatch(patch: layout.labelPatch, mapper: mapper)
 
-            Text("\(eatenCount) / \(maxCount)")
+            Text("\(eatenCount)")
                 .font(.system(size: layout.countFontSize * mapper.scale, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.55), radius: 1.5, y: 1)
@@ -1484,7 +1469,7 @@ struct MealCountOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(eatenCount) of \(maxCount) sushi eaten today")
+        .accessibilityLabel("\(eatenCount) sushi eaten today")
     }
 }
 
@@ -1573,42 +1558,100 @@ struct OrderMenuHitZones: View {
     }
 }
 
-struct CustomerFullCard: View {
-    var daypart: Daypart
+/// One group of to-dos on the board.
+struct TodoBoardSection: Identifiable {
+    var kind: TodoSection
+    var tasks: [SushiTask]
 
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "hands.sparkles.fill")
-                .font(.system(size: 28, weight: .black))
-                .foregroundStyle(daypart.tint)
-            VStack(spacing: 2) {
-                Text("Your customer is full!")
-                    .font(.system(size: 18, weight: .black, design: .rounded))
-                    .foregroundStyle(.primary)
-                Text("Come back tomorrow for another meal.")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(14)
-        .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 18))
-    }
+    var id: TodoSection { kind }
 }
 
 struct TaskBoardView: View {
-    var tasks: [SushiTask]
+    var sections: [TodoBoardSection]
+    var showsHeaders: Bool
     var daypart: Daypart
-    var mealIsFull: Bool
-    var recentlyEatenTaskIDs: Set<SushiTask.ID>
-    /// Matches the painted rows on the orders board.
+    var now: Date
     var rowHeight: CGFloat
     var rowSpacing: CGFloat
-    var complete: (SushiTask) -> Void
+    var toggle: (SushiTask) -> Void
     var delete: (SushiTask) -> Void
     var edit: (SushiTask) -> Void
-    var move: (Int, Int) -> Void
+    /// Receives one section's task IDs in their new order.
+    var reorder: ([SushiTask.ID]) -> Void
+
+    @State private var isReordering = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: rowSpacing) {
+                ForEach(sections) { section in
+                    if showsHeaders {
+                        TodoSectionHeader(kind: section.kind, count: section.tasks.count)
+                    }
+                    TaskSectionRows(
+                        tasks: section.tasks,
+                        canReorder: section.kind != .done,
+                        showsFullDate: showsHeaders,
+                        daypart: daypart,
+                        now: now,
+                        rowHeight: rowHeight,
+                        rowSpacing: rowSpacing,
+                        toggle: toggle,
+                        delete: delete,
+                        edit: edit,
+                        reorder: reorder,
+                        isReordering: $isReordering
+                    )
+                }
+            }
+        }
+        .scrollDisabled(isReordering)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+struct TodoSectionHeader: View {
+    var kind: TodoSection
+    var count: Int
+
+    private var color: Color {
+        switch kind {
+        case .overdue: Color(red: 0.78, green: 0.10, blue: 0.16)
+        case .today: Color(red: 0.36, green: 0.18, blue: 0.08)
+        case .upcoming: Color(red: 0.10, green: 0.32, blue: 0.56)
+        case .done: Color(red: 0.14, green: 0.42, blue: 0.22)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(kind.title)
+            Text("\(count)")
+                .opacity(0.7)
+        }
+        .font(.system(size: 16, weight: .black, design: .rounded))
+        .foregroundStyle(color)
+        .padding(.leading, 4)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The rows of one section. Unfinished to-dos can be dragged into a new order by their grip.
+struct TaskSectionRows: View {
+    var tasks: [SushiTask]
+    var canReorder: Bool
+    var showsFullDate: Bool
+    var daypart: Daypart
+    var now: Date
+    var rowHeight: CGFloat
+    var rowSpacing: CGFloat
+    var toggle: (SushiTask) -> Void
+    var delete: (SushiTask) -> Void
+    var edit: (SushiTask) -> Void
+    var reorder: ([SushiTask.ID]) -> Void
+    @Binding var isReordering: Bool
 
     @State private var draggingID: SushiTask.ID?
     @State private var dragOffset: CGFloat = 0
@@ -1616,22 +1659,11 @@ struct TaskBoardView: View {
     private var pitch: CGFloat { rowHeight + rowSpacing }
 
     var body: some View {
-        VStack(spacing: 5) {
-            if mealIsFull {
-                CustomerFullCard(daypart: daypart)
+        VStack(spacing: rowSpacing) {
+            ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
+                row(task, index: index)
             }
-
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: rowSpacing) {
-                    ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                        row(task, index: index)
-                    }
-                }
-            }
-            .scrollDisabled(draggingID != nil)
-            .frame(maxHeight: .infinity)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func row(_ task: SushiTask, index: Int) -> some View {
@@ -1641,9 +1673,9 @@ struct TaskBoardView: View {
         } content: { isSwiping in
             TaskRow(
                 task: task,
-                daypart: daypart,
-                mealIsFull: mealIsFull,
-                isEating: recentlyEatenTaskIDs.contains(task.id),
+                now: now,
+                tint: daypart.tint,
+                showsFullDate: showsFullDate,
                 rowHeight: rowHeight,
                 edit: {
                     guard !isSwiping, draggingID == nil else { return }
@@ -1652,15 +1684,17 @@ struct TaskBoardView: View {
             ) {
                 // A left swipe often starts on the check circle; don't let it complete the task.
                 guard !isSwiping, draggingID == nil else { return }
-                complete(task)
+                toggle(task)
             }
         }
         // The dotted grip on the left edge drags the row up or down.
         .overlay(alignment: .leading) {
-            Color.black.opacity(0.001)
-                .frame(width: rowHeight * 0.9, height: rowHeight)
-                .highPriorityGesture(reorderGesture(for: task, at: index))
-                .accessibilityHidden(true)
+            if canReorder {
+                Color.black.opacity(0.001)
+                    .frame(width: min(rowHeight * 0.9, 44), height: rowHeight)
+                    .highPriorityGesture(reorderGesture(for: task))
+                    .accessibilityHidden(true)
+            }
         }
         .offset(y: isDragging ? dragOffset : shift(for: index))
         .scaleEffect(isDragging ? 1.03 : 1)
@@ -1668,14 +1702,21 @@ struct TaskBoardView: View {
         .zIndex(isDragging ? 1 : 0)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: shift(for: index))
         .accessibilityActions {
-            if index > 0 {
-                Button("Move up") { move(index, index - 1) }
+            if canReorder, index > 0 {
+                Button("Move up") { move(from: index, to: index - 1) }
             }
-            if index < tasks.count - 1 {
-                Button("Move down") { move(index, index + 1) }
+            if canReorder, index < tasks.count - 1 {
+                Button("Move down") { move(from: index, to: index + 1) }
             }
         }
-        .transition(.asymmetric(insertion: .identity, removal: .move(edge: .leading).combined(with: .opacity)))
+        .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
+    }
+
+    private func move(from source: Int, to destination: Int) {
+        var ids = tasks.map(\.id)
+        guard ids.indices.contains(source), ids.indices.contains(destination) else { return }
+        ids.insert(ids.remove(at: source), at: destination)
+        reorder(ids)
     }
 
     private var draggingIndex: Int? {
@@ -1696,11 +1737,12 @@ struct TaskBoardView: View {
         return 0
     }
 
-    private func reorderGesture(for task: SushiTask, at index: Int) -> some Gesture {
+    private func reorderGesture(for task: SushiTask) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
                 if draggingID == nil {
                     draggingID = task.id
+                    isReordering = true
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 }
                 dragOffset = value.translation.height
@@ -1709,9 +1751,10 @@ struct TaskBoardView: View {
                 let from = draggingIndex
                 let to = targetIndex
                 draggingID = nil
+                isReordering = false
                 dragOffset = 0
                 if let from, let to, from != to {
-                    move(from, to)
+                    move(from: from, to: to)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             }
@@ -1778,12 +1821,19 @@ struct SwipeToDeleteRow<Content: View>: View {
 
 struct TaskRow: View {
     var task: SushiTask
-    var daypart: Daypart
-    var mealIsFull: Bool
-    var isEating: Bool
+    var now: Date
+    var tint: Color
+    var showsFullDate: Bool
     var rowHeight: CGFloat
     var edit: () -> Void = {}
-    var complete: () -> Void
+    var toggle: () -> Void
+
+    private var isOverdue: Bool { task.section(now: now) == .overdue }
+
+    private var dueLabel: String? {
+        guard !task.isEaten else { return nil }
+        return TodoSchedule.label(due: task.nextDue(now: now), hasTime: task.hasTime, now: now, short: !showsFullDate)
+    }
 
     private var textColor: Color {
         task.isEaten ? Color(red: 0.40, green: 0.38, blue: 0.36) : Color(red: 0.02, green: 0.12, blue: 0.33)
@@ -1800,35 +1850,32 @@ struct TaskRow: View {
                 }
             }
             .frame(width: 16)
+            .opacity(task.isEaten ? 0 : 1)
 
             // Tap the title area to edit the task.
             Button(action: edit) {
-                HStack(spacing: 6) {
-                    Text(task.title)
-                        .font(.system(size: max(18, rowHeight * 0.48), weight: .black, design: .rounded))
-                        .foregroundStyle(textColor)
-                        .strikethrough(task.isEaten, color: .secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(0)
+                HStack(spacing: 0) {
+                    // With the full date showing, it goes under the title so the title keeps its room.
+                    let layout = showsFullDate
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                        : AnyLayout(HStackLayout(spacing: 6))
+                    layout {
+                        Text(task.title)
+                            .font(.system(size: showsFullDate ? 18 : max(18, rowHeight * 0.48), weight: .black, design: .rounded))
+                            .foregroundStyle(textColor)
+                            .strikethrough(task.isEaten, color: .secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
 
-                    HStack(spacing: 4) {
-                        if task.hasTime {
-                            Text("· \(task.dueDate.formatted(date: .omitted, time: .shortened))")
-                                .font(.system(size: max(15, rowHeight * 0.38), weight: .bold, design: .rounded))
-                        }
-                        if task.recurrence != .none {
-                            Image(systemName: "repeat")
-                                .font(.system(size: max(13, rowHeight * 0.32), weight: .black))
-                                .accessibilityLabel("Repeats \(task.recurrence.rawValue)")
+                        if dueLabel != nil || task.recurrence != .none {
+                            dueDetails
+                                .fixedSize()
+                                .layoutPriority(1)
                         }
                     }
-                    .foregroundStyle(textColor.opacity(0.62))
-                    .fixedSize()
-                    .layoutPriority(1)
-
                     Spacer(minLength: 0)
                 }
+                .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1838,11 +1885,10 @@ struct TaskRow: View {
 
             CompletionCircle(
                 isComplete: task.isEaten,
-                isLocked: mealIsFull && !task.isEaten,
-                tint: daypart.tint,
-                action: complete
+                tint: tint,
+                action: toggle
             )
-            .accessibilityLabel(task.isEaten ? "\(task.title) completed" : "Complete \(task.title)")
+            .accessibilityLabel(task.isEaten ? "Mark \(task.title) not done" : "Complete \(task.title)")
         }
         .padding(.horizontal, 10)
         .frame(height: rowHeight)
@@ -1851,11 +1897,27 @@ struct TaskRow: View {
                 .fill(Color.white.opacity(0.62))
         )
     }
+
+    private var dueDetails: some View {
+        HStack(spacing: 4) {
+            if let dueLabel {
+                Text(showsFullDate ? dueLabel : "· \(dueLabel)")
+                    .font(.system(size: showsFullDate ? 14 : max(15, rowHeight * 0.38), weight: .bold, design: .rounded))
+            }
+            if task.recurrence != .none {
+                Image(systemName: "repeat")
+                    .font(.system(size: showsFullDate ? 12 : max(13, rowHeight * 0.32), weight: .black))
+                    .accessibilityLabel("Repeats \(task.recurrence.rawValue)")
+            }
+        }
+        .foregroundStyle(isOverdue ? Color(red: 0.78, green: 0.10, blue: 0.16) : textColor.opacity(0.75))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(isOverdue ? "Overdue" : "")
+    }
 }
 
 struct CompletionCircle: View {
     var isComplete: Bool
-    var isLocked: Bool
     var tint: Color
     var action: () -> Void
 
@@ -1863,7 +1925,7 @@ struct CompletionCircle: View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .strokeBorder(isLocked ? Color.secondary.opacity(0.35) : tint, lineWidth: 3)
+                    .strokeBorder(tint, lineWidth: 3)
                     .frame(width: 28, height: 28)
 
                 Circle()
@@ -1878,10 +1940,12 @@ struct CompletionCircle: View {
                     .opacity(isComplete ? 1 : 0)
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.58), value: isComplete)
+            // A comfortable tap target around the small circle.
+            .frame(width: 44)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isComplete || isLocked)
-        .opacity(isLocked ? 0.42 : 1)
     }
 }
 
@@ -1960,7 +2024,7 @@ struct AddTaskSheet: View {
         self.addTask = addTask
         self.openMenuDestination = openMenuDestination
         _title = State(initialValue: editing?.title ?? "")
-        _dueDate = State(initialValue: editing?.dueDate ?? Self.defaultDueDate(for: daypart))
+        _dueDate = State(initialValue: editing?.dueDate ?? TodoSchedule.defaultDueDate())
         _hasTime = State(initialValue: editing?.hasTime ?? true)
         _repeatOption = State(initialValue: editing.map { AddTaskRepeatOption(recurrence: $0.recurrence) } ?? .none)
         _category = State(initialValue: editing?.category ?? .other)
@@ -1970,6 +2034,102 @@ struct AddTaskSheet: View {
     private var layout: OrderArtworkLayout { .layout(for: daypart) }
 
     var body: some View {
+        GeometryReader { proxy in
+            if WideStageMetrics.isWide(proxy) {
+                wideForm
+            } else {
+                phoneForm
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .sheet(isPresented: $showingPremium) {
+            PremiumSheet()
+        }
+        .sheet(isPresented: $showingDatePicker) {
+            pickerSheet(title: "Choose Date") {
+                DatePicker("Date", selection: $dueDate, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+            }
+        }
+        .sheet(isPresented: $showingTimePicker) {
+            // The time wheel is short, so the sheet hugs it instead of leaving empty space below.
+            pickerSheet(title: "Choose Time", detents: [.height(390)]) {
+                VStack(spacing: 12) {
+                    Picker("Time", selection: $hasTime) {
+                        Text("Time").tag(true)
+                        Text("None").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+
+                    if hasTime {
+                        DatePicker("Time", selection: $dueDate, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel)
+                            .labelsHidden()
+                    } else {
+                        Text("No set time. This stays on your list until you finish it, with no reminder.")
+                            .font(.system(size: 15, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 216)
+                    }
+                }
+            }
+        }
+    }
+
+    /// iPhone Duo and other short, wide screens. The fields' state lives here, so
+    /// folding or unfolding halfway through keeps what was typed.
+    private var wideForm: some View {
+        WideStage(
+            scene: .order(daypart),
+            selected: .orders,
+            header: header,
+            // Leaves room for every field above the Add Task button.
+            sceneShare: 0.27,
+            navigate: { destination in
+                if let destination {
+                    openMenuDestination(destination)
+                } else {
+                    dismiss()
+                }
+            }
+        ) {
+            WideTaskForm(
+                isEditing: editing != nil,
+                title: $title,
+                category: $category,
+                repeatOption: Binding(get: { repeatOption }, set: select),
+                dateText: dateText,
+                timeText: timeText,
+                reminderIsOn: premium.isPremium && remindMe && hasTime,
+                reminderIsLocked: !premium.isPremium,
+                reminderIsAvailable: hasTime,
+                chooseDate: { showingDatePicker = true },
+                chooseTime: { showingTimePicker = true },
+                toggleReminder: toggleReminder,
+                submit: submitTask,
+                close: { dismiss() }
+            )
+        }
+    }
+
+    private func select(_ option: AddTaskRepeatOption) {
+        repeatOption = option
+        if option == .tomorrow {
+            dueDate = Self.tomorrowDate(preservingTimeFrom: dueDate)
+        }
+    }
+
+    private func toggleReminder() {
+        if premium.isPremium {
+            remindMe.toggle()
+        } else {
+            showingPremium = true
+        }
+    }
+
+    private var phoneForm: some View {
         GeometryReader { proxy in
             let artworkFrame = orderArtworkFrame(container: proxy.size)
             let mapper = ArtworkMapper(frame: artworkFrame, artworkSize: layout.artworkSize)
@@ -2010,8 +2170,8 @@ struct AddTaskSheet: View {
                 }
 
                 if let header {
-                    ProfileStreakLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: .orderHeader, mapper: headerMapper(for: artworkFrame))
-                    MealCountOverlay(eatenCount: header.eatenCount, maxCount: header.maxCount, layout: .orderHeader, mapper: headerMapper(for: artworkFrame))
+                    ProfileLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: .orderHeader, mapper: headerMapper(for: artworkFrame))
+                    MealCountOverlay(eatenCount: header.eatenCount, layout: .orderHeader, mapper: headerMapper(for: artworkFrame))
                 }
 
                 formLabels(mapper: mapper)
@@ -2065,40 +2225,6 @@ struct AddTaskSheet: View {
             .ignoresSafeArea()
         }
         .ignoresSafeArea()
-        .sheet(isPresented: $showingPremium) {
-            PremiumSheet()
-        }
-        .sheet(isPresented: $showingDatePicker) {
-            pickerSheet(title: "Choose Date") {
-                DatePicker("Date", selection: $dueDate, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .labelsHidden()
-            }
-        }
-        .sheet(isPresented: $showingTimePicker) {
-            // The time wheel is short, so the sheet hugs it instead of leaving empty space below.
-            pickerSheet(title: "Choose Time", detents: [.height(390)]) {
-                VStack(spacing: 12) {
-                    Picker("Time", selection: $hasTime) {
-                        Text("Time").tag(true)
-                        Text("None").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-
-                    if hasTime {
-                        DatePicker("Time", selection: $dueDate, displayedComponents: .hourAndMinute)
-                            .datePickerStyle(.wheel)
-                            .labelsHidden()
-                    } else {
-                        Text("No set time. This task stays on today's list until you finish it, with no reminder.")
-                            .font(.system(size: 15, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 216)
-                    }
-                }
-            }
-        }
     }
 
     private var trimmedTitle: String {
@@ -2179,13 +2305,7 @@ struct AddTaskSheet: View {
         let center = mapper.point(CGPoint(x: layout.field.maxX - 330 - 16 - 62, y: centerY))
         let isOn = premium.isPremium && remindMe && hasTime
 
-        return Button {
-            if premium.isPremium {
-                remindMe.toggle()
-            } else {
-                showingPremium = true
-            }
-        } label: {
+        return Button(action: toggleReminder) {
             HStack(spacing: 5 * scale) {
                 Image(systemName: isOn ? "bell.fill" : "bell.slash.fill")
                     .font(.system(size: 22 * scale, weight: .black))
@@ -2361,10 +2481,7 @@ struct AddTaskSheet: View {
         let corner = 16 * scale
 
         return Button {
-            repeatOption = option
-            if option == .tomorrow {
-                dueDate = Self.tomorrowDate(preservingTimeFrom: dueDate)
-            }
+            select(option)
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: corner)
@@ -2481,21 +2598,6 @@ struct AddTaskSheet: View {
         .presentationDetents(detents)
     }
 
-    private static func defaultDueDate(for daypart: Daypart) -> Date {
-        let calendar = Calendar.current
-        let hour: Int
-        switch daypart {
-        case .morning:
-            hour = 8
-        case .noon:
-            hour = 12
-        case .night:
-            hour = 20
-        }
-
-        return calendar.date(bySettingHour: hour, minute: 0, second: 0, of: .now) ?? .now
-    }
-
     private static func tomorrowDate(preservingTimeFrom date: Date) -> Date {
         let calendar = Calendar.current
         let time = calendar.dateComponents([.hour, .minute, .second], from: date)
@@ -2571,7 +2673,7 @@ struct OrderArtworkLayout {
     static let night = OrderArtworkLayout(
         artworkSize: CGSize(width: 851, height: 1848),
         field: CGRect(x: 65, y: 910, width: 722, height: 69),
-        placeholder: "e.g. Drink water, Read a book, Go for a walk...",
+        placeholder: "e.g. Buy milk, Call Mom, Pay rent...",
         dateTile: CGRect(x: 65, y: 1033, width: 353, height: 75),
         timeTile: CGRect(x: 432, y: 1033, width: 355, height: 75),
         dateValueLeading: 82, timeValueLeading: 76,
