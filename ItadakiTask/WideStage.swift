@@ -686,35 +686,3 @@ struct WideTile: ViewModifier {
         )
     }
 }
-
-// MARK: - Full-page art
-
-/// Shows a phone-shaped page at its own proportions on a wide screen, over a blurred copy
-/// of its art. On a regular iPhone the page fills the screen as usual.
-/// The page gets the whole screen's height, so it mustn't ignore the safe area itself: on
-/// iPhone Duo that stretches it sideways and the animation no longer lines up with the art.
-struct PhoneArtStage<Page: View>: View {
-    var backdrop: String
-    @ViewBuilder var page: Page
-
-    var body: some View {
-        GeometryReader { proxy in
-            let isWide = proxy.size.height > 0 && proxy.size.width / proxy.size.height > 0.54
-            page
-                .frame(width: isWide ? proxy.size.height * 0.4605 : proxy.size.width, height: proxy.size.height)
-                .clipped()
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .background {
-                    if isWide {
-                        Image(backdrop)
-                            .resizable()
-                            .scaledToFill()
-                            .blur(radius: 24)
-                            .overlay(Color.black.opacity(0.25))
-                    }
-                }
-                .clipped()
-        }
-        .ignoresSafeArea()
-    }
-}

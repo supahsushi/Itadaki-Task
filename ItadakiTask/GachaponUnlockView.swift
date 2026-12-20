@@ -12,7 +12,8 @@ struct GachaponUnlockView: View {
     var header: GachaponHeader? = nil
     var collect: () -> Void
 
-    @State private var machineShake = false
+    /// Runs from 0 to 1 while the machine shakes; it stands straight at both ends.
+    @State private var shakeProgress: CGFloat = 0
     @State private var knobTurns = false
     @State private var capsuleDrops = false
     @State private var badgeAppears = false
@@ -20,52 +21,102 @@ struct GachaponUnlockView: View {
     @State private var canCollect = false
 
     var body: some View {
-        PhoneArtStage(backdrop: "achievement_gachapon") {
-            machine
+        GeometryReader { proxy in
+            let size = proxy.size
+            Group {
+                if size.height > 0, size.width / size.height > 0.54 {
+                    wideStage(size: size)
+                } else {
+                    phoneStage(size: size)
+                }
+            }
+            .frame(width: size.width, height: size.height)
         }
+        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        // Out here so folding or unfolding iPhone Duo midway doesn't restart it.
+        .onAppear(perform: runSequence)
     }
 
-    private var machine: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Image("achievement_gachapon")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                    .scaleEffect(machineShake ? 1.014 : 1)
-                    .rotationEffect(.degrees(machineShake ? -1.7 : 1.7), anchor: .center)
-                    .offset(x: machineShake ? -5 : 5)
-                    .animation(
-                        .easeInOut(duration: 0.15)
-                            .repeatCount(10, autoreverses: true),
-                        value: machineShake
-                    )
-
-                Color.black.opacity(0.10)
-
-                if let header {
-                    let layout = HomeArtworkLayout.gachapon
-                    let mapper = ArtworkMapper(
-                        frame: filledArtworkFrame(container: proxy.size, artwork: layout.artworkSize),
-                        artworkSize: layout.artworkSize
-                    )
-                    ProfileLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: layout, mapper: mapper)
-                    MealCountOverlay(eatenCount: header.eatenCount, layout: layout, mapper: mapper)
-                }
-
-                KnobTurnOverlay(isTurning: knobTurns, size: proxy.size)
-
-                capsuleLayer(size: proxy.size)
-
-                sparkleLayer(size: proxy.size)
-
-                rewardTextLayer(size: proxy.size)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .onAppear(perform: runSequence)
+    private func phoneStage(size: CGSize) -> some View {
+        ZStack {
+            machine(size: size, showsHeader: true)
+            rewardFade
+            rewardText(width: size.width)
+                .padding(.bottom, max(24, size.height * 0.045))
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
+    }
+
+    /// iPhone Duo: the machine fills the closed screen, or the left half when open with the
+    /// reward on the right. The painted header and menu fall outside the crop.
+    private func wideStage(size: CGSize) -> some View {
+        let isSideBySide = size.width > size.height
+        let pane = CGSize(width: isSideBySide ? size.width / 2 : size.width, height: size.height)
+        let layout = isSideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(ZStackLayout(alignment: .bottom))
+
+        return layout {
+            croppedMachine(pane: pane)
+                .overlay {
+                    if !isSideBySide { rewardFade }
+                }
+            rewardText(width: pane.width)
+                .padding(.bottom, isSideBySide ? 0 : 30)
+                .frame(width: pane.width)
+                .frame(maxHeight: isSideBySide ? .infinity : nil)
+                .background {
+                    if isSideBySide {
+                        LinearGradient(colors: [WidePalette.wood, WidePalette.darkWood], startPoint: .top, endPoint: .bottom)
+                    }
+                }
+        }
+    }
+
+    private func croppedMachine(pane: CGSize) -> some View {
+        let art = HomeArtworkLayout.gachapon.artworkSize
+        // From the painted Achievements sign down to above the painted menu.
+        let top: CGFloat = 0.160
+        let bottom: CGFloat = 0.872
+        let aspect = art.height / art.width
+        let width = max(pane.width, pane.height / (aspect * (bottom - top)))
+        let height = width * aspect
+
+        return machine(size: CGSize(width: width, height: height), showsHeader: false)
+            .offset(y: -top * height)
+            .frame(width: pane.width, height: pane.height, alignment: .top)
+            .clipped()
+    }
+
+    private func machine(size: CGSize, showsHeader: Bool) -> some View {
+        ZStack {
+            Image("achievement_gachapon")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .clipped()
+
+            Color.black.opacity(0.10)
+
+            if showsHeader, let header {
+                let layout = HomeArtworkLayout.gachapon
+                let mapper = ArtworkMapper(
+                    frame: filledArtworkFrame(container: size, artwork: layout.artworkSize),
+                    artworkSize: layout.artworkSize
+                )
+                ProfileLevelOverlay(name: header.name, levelInfo: header.levelInfo, layout: layout, mapper: mapper)
+                MealCountOverlay(eatenCount: header.eatenCount, layout: layout, mapper: mapper)
+            }
+
+            KnobTurnOverlay(isTurning: knobTurns, size: size)
+
+            capsuleLayer(size: size)
+
+            sparkleLayer(size: size)
+        }
+        .frame(width: size.width, height: size.height)
+        // Everything drawn on the art shakes with it, so it stays lined up.
+        .modifier(MachineShake(progress: shakeProgress))
     }
 
     /// Where the aspect-filled background art lands on screen.
@@ -120,18 +171,25 @@ struct GachaponUnlockView: View {
         .position(x: size.width * 0.5, y: size.height * 0.57)
     }
 
-    private func rewardTextLayer(size: CGSize) -> some View {
-        VStack(spacing: 10) {
-            Spacer()
+    private var rewardFade: some View {
+        LinearGradient(
+            colors: [.clear, .clear, Color.black.opacity(0.48)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .allowsHitTesting(false)
+    }
 
+    private func rewardText(width: CGFloat) -> some View {
+        VStack(spacing: 10) {
             VStack(spacing: 5) {
                 Text("Achievement Unlocked!")
-                    .font(.system(size: min(30, size.width * 0.075), weight: .black, design: .rounded))
+                    .font(.system(size: min(30, width * 0.075), weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
 
                 Text(achievement.title)
-                    .font(.system(size: min(22, size.width * 0.056), weight: .black, design: .rounded))
+                    .font(.system(size: min(22, width * 0.056), weight: .black, design: .rounded))
                     .foregroundStyle(Color(red: 1.0, green: 0.80, blue: 0.34))
                     .shadow(color: .black.opacity(0.55), radius: 3, y: 2)
             }
@@ -144,7 +202,7 @@ struct GachaponUnlockView: View {
                 Text("Collect")
                     .font(.system(size: 20, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
-                    .frame(width: min(size.width * 0.58, 260), height: 52)
+                    .frame(width: min(width * 0.58, 260), height: 52)
                     .background(
                         Capsule()
                             .fill(
@@ -169,24 +227,12 @@ struct GachaponUnlockView: View {
             .opacity(canCollect ? 1 : 0)
             .scaleEffect(canCollect ? 1 : 0.86)
             .animation(.spring(response: 0.42, dampingFraction: 0.68), value: canCollect)
-
-            Spacer()
-                .frame(height: max(24, size.height * 0.045))
         }
         .padding(.horizontal, 22)
-        .frame(width: size.width, height: size.height)
-        .background(
-            LinearGradient(
-                colors: [.clear, .clear, Color.black.opacity(0.48)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-        )
     }
 
     private func runSequence() {
-        machineShake = false
+        shakeProgress = 0
         knobTurns = false
         capsuleDrops = false
         badgeAppears = false
@@ -194,7 +240,7 @@ struct GachaponUnlockView: View {
         canCollect = false
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            machineShake = true
+            withAnimation(.linear(duration: 1.5)) { shakeProgress = 1 }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.55) {
             knobTurns = true
@@ -211,6 +257,25 @@ struct GachaponUnlockView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.1) {
             canCollect = true
         }
+    }
+}
+
+private struct MachineShake: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        // Eases in and out, and zooms in slightly so tilting never shows the art's edges.
+        let strength = min(1, progress * 6, (1 - progress) * 6)
+        let swing = sin(progress * .pi * 10) * strength
+        content
+            .scaleEffect(1 + 0.07 * strength)
+            .rotationEffect(.degrees(1.3 * swing))
+            .offset(x: -4 * swing)
     }
 }
 
