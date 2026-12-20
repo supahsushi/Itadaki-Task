@@ -12,6 +12,8 @@ struct GachaponUnlockView: View {
     var header: GachaponHeader? = nil
     var collect: () -> Void
 
+    /// Set when it opens, so the scene never changes partway through.
+    @State private var daypart = Daypart(date: .now)
     /// Runs from 0 to 1 while the machine shakes; it stands straight at both ends.
     @State private var shakeProgress: CGFloat = 0
     @State private var knobTurns = false
@@ -41,7 +43,7 @@ struct GachaponUnlockView: View {
 
     private func phoneStage(size: CGSize) -> some View {
         ZStack {
-            machine(size: size, showsHeader: true)
+            machine(size: size)
             rewardFade
             rewardText(width: size.width)
                 .padding(.bottom, max(24, size.height * 0.045))
@@ -49,46 +51,73 @@ struct GachaponUnlockView: View {
         }
     }
 
-    /// iPhone Duo: the machine fills the closed screen, or the left half when open with the
-    /// reward on the right. The painted header and menu fall outside the crop.
+    /// iPhone Duo has its own art: portrait when closed, and when open a landscape with the
+    /// machine left of the fold and calm water on the right for the reward.
     private func wideStage(size: CGSize) -> some View {
-        let isSideBySide = size.width > size.height
-        let pane = CGSize(width: isSideBySide ? size.width / 2 : size.width, height: size.height)
-        let layout = isSideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(ZStackLayout(alignment: .bottom))
+        let isOpen = size.width > size.height
 
-        return layout {
-            croppedMachine(pane: pane)
-                .overlay {
-                    if !isSideBySide { rewardFade }
-                }
-            rewardText(width: pane.width)
-                .padding(.bottom, isSideBySide ? 0 : 30)
-                .frame(width: pane.width)
-                .frame(maxHeight: isSideBySide ? .infinity : nil)
-                .background {
-                    if isSideBySide {
-                        LinearGradient(colors: [WidePalette.wood, WidePalette.darkWood], startPoint: .top, endPoint: .bottom)
-                    }
-                }
+        return ZStack(alignment: isOpen ? .trailing : .bottom) {
+            croppedMachine(.art(isOpen: isOpen, daypart: daypart), pane: size)
+            if !isOpen { rewardFade }
+            rewardText(width: isOpen ? size.width / 2 : size.width)
+                .frame(width: isOpen ? size.width / 2 : size.width)
+                .padding(.bottom, isOpen ? 0 : 30)
         }
     }
 
-    private func croppedMachine(pane: CGSize) -> some View {
-        let art = HomeArtworkLayout.gachapon.artworkSize
-        // From the painted Achievements sign down to above the painted menu.
-        let top: CGFloat = 0.160
-        let bottom: CGFloat = 0.872
-        let aspect = art.height / art.width
-        let width = max(pane.width, pane.height / (aspect * (bottom - top)))
-        let height = width * aspect
+    private func croppedMachine(_ art: DuoGachaponArt, pane: CGSize) -> some View {
+        let scale = max(pane.width / art.size.width, pane.height / art.size.height)
+        let size = CGSize(width: art.size.width * scale, height: art.size.height * scale)
+        // Most of any vertical cropping comes off the empty floor, not the sky above the machine.
+        let y = (pane.height - size.height) * 0.3
 
-        return machine(size: CGSize(width: width, height: height), showsHeader: false)
-            .offset(y: -top * height)
-            .frame(width: pane.width, height: pane.height, alignment: .top)
+        return wideMachine(art, scale: scale)
+            .frame(width: size.width, height: size.height)
+            .modifier(MachineShake(progress: shakeProgress))
+            .offset(x: (pane.width - size.width) / 2, y: y)
+            .frame(width: pane.width, height: pane.height, alignment: .topLeading)
             .clipped()
     }
 
-    private func machine(size: CGSize, showsHeader: Bool) -> some View {
+    private func wideMachine(_ art: DuoGachaponArt, scale: CGFloat) -> some View {
+        let knobSize = art.knobRadius * 2 * scale
+        let badgeSize = art.badgeSize * scale
+        let badge = badgeAppears ? art.badgeCenter : capsuleDrops ? art.chuteFloor : art.chuteTop
+
+        return ZStack(alignment: .topLeading) {
+            Image(art.asset)
+                .resizable()
+                .frame(width: art.size.width * scale, height: art.size.height * scale)
+
+            // The painted knob itself, turned once.
+            Image(art.asset)
+                .resizable()
+                .frame(width: art.size.width * scale, height: art.size.height * scale)
+                .offset(x: -(art.knobCenter.x - art.knobRadius) * scale, y: -(art.knobCenter.y - art.knobRadius) * scale)
+                .frame(width: knobSize, height: knobSize, alignment: .topLeading)
+                .clipShape(Circle())
+                .rotationEffect(.degrees(knobTurns ? 360 : 0))
+                .animation(.easeInOut(duration: 0.75), value: knobTurns)
+                .position(x: art.knobCenter.x * scale, y: art.knobCenter.y * scale)
+
+            // The prize drops into the chute, then pops out.
+            BadgeArtwork(achievement: achievement)
+                .frame(width: badgeSize, height: badgeSize)
+                .clipShape(Circle())
+                .shadow(color: Color(red: 1.0, green: 0.72, blue: 0.18).opacity(0.72), radius: badgeAppears ? 22 : 0)
+                .scaleEffect(badgeAppears ? 1 : 0.36)
+                .opacity(capsuleDrops ? 1 : 0)
+                .position(x: badge.x * scale, y: badge.y * scale)
+                .animation(.spring(response: 0.5, dampingFraction: 0.5), value: capsuleDrops)
+                .animation(.spring(response: 0.8, dampingFraction: 0.66), value: badgeAppears)
+
+            sparkles(width: art.badgeSize * 3.4 * scale)
+                .position(x: art.badgeCenter.x * scale, y: art.badgeCenter.y * scale)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func machine(size: CGSize) -> some View {
         ZStack {
             Image("achievement_gachapon")
                 .resizable()
@@ -98,7 +127,7 @@ struct GachaponUnlockView: View {
 
             Color.black.opacity(0.10)
 
-            if showsHeader, let header {
+            if let header {
                 let layout = HomeArtworkLayout.gachapon
                 let mapper = ArtworkMapper(
                     frame: filledArtworkFrame(container: size, artwork: layout.artworkSize),
@@ -112,7 +141,8 @@ struct GachaponUnlockView: View {
 
             capsuleLayer(size: size)
 
-            sparkleLayer(size: size)
+            sparkles(width: size.width)
+                .position(x: size.width * 0.5, y: size.height * 0.57)
         }
         .frame(width: size.width, height: size.height)
         // Everything drawn on the art shakes with it, so it stays lined up.
@@ -149,7 +179,7 @@ struct GachaponUnlockView: View {
         .position(x: size.width * 0.5, y: startY)
     }
 
-    private func sparkleLayer(size: CGSize) -> some View {
+    private func sparkles(width: CGFloat) -> some View {
         ZStack {
             ForEach(0..<14) { index in
                 Image(systemName: index.isMultiple(of: 3) ? "sparkle" : "star.fill")
@@ -158,8 +188,8 @@ struct GachaponUnlockView: View {
                     .scaleEffect(badgeAppears ? 1 : 0.2)
                     .opacity(badgeAppears ? 1 : 0)
                     .offset(
-                        x: CGFloat(cos(Double(index) * .pi / 7.0) * Double(size.width * 0.23)),
-                        y: CGFloat(sin(Double(index) * .pi / 7.0) * Double(size.width * 0.16))
+                        x: CGFloat(cos(Double(index) * .pi / 7.0) * Double(width * 0.23)),
+                        y: CGFloat(sin(Double(index) * .pi / 7.0) * Double(width * 0.16))
                     )
                     .animation(
                         .spring(response: 0.82, dampingFraction: 0.58)
@@ -168,7 +198,6 @@ struct GachaponUnlockView: View {
                     )
             }
         }
-        .position(x: size.width * 0.5, y: size.height * 0.57)
     }
 
     private var rewardFade: some View {
@@ -258,6 +287,59 @@ struct GachaponUnlockView: View {
             canCollect = true
         }
     }
+}
+
+/// The gachapon art made for iPhone Duo, and where things sit in it, in its own pixels.
+private struct DuoGachaponArt {
+    var asset: String
+    var size: CGSize
+    var knobCenter: CGPoint
+    var knobRadius: CGFloat
+    var chuteTop: CGPoint
+    var chuteFloor: CGPoint
+    var badgeCenter: CGPoint
+    var badgeSize: CGFloat
+
+    /// Cherry blossoms in the morning, autumn night the rest of the day.
+    static func art(isOpen: Bool, daypart: Daypart) -> DuoGachaponArt {
+        switch (daypart, isOpen) {
+        case (.morning, true): .openMorning
+        case (.morning, false): .closedMorning
+        case (_, true): .open
+        case (_, false): .closed
+        }
+    }
+
+    static let closed = DuoGachaponArt(
+        asset: "GachaponDuoClosed",
+        size: CGSize(width: 1024, height: 1536),
+        knobCenter: CGPoint(x: 511.5, y: 876), knobRadius: 83,
+        chuteTop: CGPoint(x: 512, y: 1040), chuteFloor: CGPoint(x: 512, y: 1092),
+        badgeCenter: CGPoint(x: 512, y: 1030), badgeSize: 280
+    )
+
+    static let closedMorning = DuoGachaponArt(
+        asset: "GachaponDuoClosedMorning",
+        size: CGSize(width: 1024, height: 1536),
+        knobCenter: CGPoint(x: 516, y: 811.5), knobRadius: 78,
+        chuteTop: CGPoint(x: 515, y: 965), chuteFloor: CGPoint(x: 515, y: 1018),
+        badgeCenter: CGPoint(x: 515, y: 962), badgeSize: 270
+    )
+
+    static let open = DuoGachaponArt(
+        asset: "GachaponDuoOpen",
+        size: CGSize(width: 1536, height: 1024),
+        knobCenter: CGPoint(x: 413, y: 626), knobRadius: 59,
+        chuteTop: CGPoint(x: 413, y: 743), chuteFloor: CGPoint(x: 413, y: 780),
+        badgeCenter: CGPoint(x: 413, y: 745), badgeSize: 220
+    )
+
+    /// The same composition as the night landscape.
+    static let openMorning: DuoGachaponArt = {
+        var art = DuoGachaponArt.open
+        art.asset = "GachaponDuoOpenMorning"
+        return art
+    }()
 }
 
 private struct MachineShake: ViewModifier, Animatable {
