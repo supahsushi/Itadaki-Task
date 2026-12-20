@@ -193,11 +193,22 @@ enum Daypart {
         }
     }
 
-    var homeLayout: HomeArtworkLayout {
+    var thankAsset: String {
         switch self {
-        case .morning: .morningChef
-        case .noon: .noonChef
-        case .night: .nightChef
+        case .morning, .noon:
+            "ThankNoon"
+        case .night:
+            "ThankNight"
+        }
+    }
+
+    func homeLayout(mealIsFull: Bool) -> HomeArtworkLayout {
+        switch (self, mealIsFull) {
+        case (.morning, false): .morningChef
+        case (.noon, false): .noonChef
+        case (.night, false): .nightChef
+        case (.morning, true), (.noon, true): .dayThank
+        case (.night, true): .nightThank
         }
     }
 }
@@ -232,7 +243,7 @@ struct HomeArtworkLayout {
     var labelFontSize: CGFloat
     var labelText: String
 
-    /// The painted task rows on the orders board.
+    /// The painted task rows on the orders board (unused on the "customer is full" art).
     var firstRowTop: CGFloat = 0
     var rowPitch: CGFloat = 0
     var rowHeight: CGFloat = 0
@@ -322,6 +333,24 @@ struct HomeArtworkLayout {
         labelCenter: CGPoint(x: 733, y: 160), labelFontSize: 21, labelText: "sushi eaten today"
     )
 
+    /// "Customer is full" art: empty name and sushi-count panels, like the Add Task art.
+    static let dayThank = thankLayout(artworkSize: CGSize(width: 851, height: 1848), meterFill: dayMeter)
+    static let nightThank = thankLayout(artworkSize: CGSize(width: 851, height: 1848), meterFill: nightMeter)
+
+    private static func thankLayout(artworkSize: CGSize, meterFill: [Color]) -> HomeArtworkLayout {
+        HomeArtworkLayout(
+            artworkSize: artworkSize,
+            profilePatch: nil,
+            nameLeadingX: 127, nameCenterY: 116, nameFontSize: 25,
+            levelCenterY: 142, levelFontSize: 20,
+            meterRect: CGRect(x: 127, y: 156, width: 93, height: 10),
+            meterFill: meterFill,
+            countPatch: nil,
+            countCenter: CGPoint(x: 772, y: 118), countFontSize: 40,
+            labelPatch: nil,
+            labelCenter: CGPoint(x: 733, y: 160), labelFontSize: 21, labelText: "sushi eaten today"
+        )
+    }
 }
 
 /// Converts artwork pixels into screen points for one fitted artwork frame.
@@ -449,31 +478,35 @@ struct ContentView: View {
     /// iPhone Duo and other short, wide screens, where the tall painted art would lose its header and menu.
     private var wideHome: some View {
         WideStage(
-            scene: .chef(daypart),
+            scene: mealIsFull ? .full(daypart) : .chef(daypart),
             selected: .chef,
             header: menuHeader,
             navigate: { destination in
                 if let destination { show(destination) }
             }
         ) {
-            WideTodoBoard(
-                sections: boardSections,
-                daypart: daypart,
-                now: now,
-                add: { show(.orders) },
-                toggle: toggle,
-                delete: delete,
-                edit: { activeScreen = .editing($0) },
-                reorder: reorder
-            )
+            if mealIsFull {
+                WideFullBoard(daypart: daypart)
+            } else {
+                WideTodoBoard(
+                    sections: boardSections,
+                    daypart: daypart,
+                    now: now,
+                    add: { show(.orders) },
+                    toggle: toggle,
+                    delete: delete,
+                    edit: { activeScreen = .editing($0) },
+                    reorder: reorder
+                )
+            }
         }
     }
 
     /// The painted portrait screen used on regular iPhones.
     private var phoneHome: some View {
         GeometryReader { proxy in
-            let backgroundAsset = daypart.chefAsset
-            let layout = daypart.homeLayout
+            let backgroundAsset = mealIsFull ? daypart.thankAsset : daypart.chefAsset
+            let layout = daypart.homeLayout(mealIsFull: mealIsFull)
             let backgroundArtworkSize = layout.artworkSize
             let artworkFrame = fittedArtworkFrame(
                 container: proxy.size,
@@ -519,30 +552,40 @@ struct ContentView: View {
                     show(.orders)
                 }
 
-                Button {
-                    show(.orders)
-                } label: {
-                    Color.black.opacity(0.001)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add a Task")
-                .frame(width: addTaskButton.width, height: addTaskButton.height)
-                .position(x: addTaskButton.midX, y: addTaskButton.midY)
+                if mealIsFull {
+                    // The message is painted into the art, so VoiceOver needs it spelled out.
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel(MealLimit.fullMessage)
+                        .frame(width: 560 * mapper.scale, height: 360 * mapper.scale)
+                        .position(mapper.point(CGPoint(x: 425, y: 1020)))
+                } else {
+                    Button {
+                        show(.orders)
+                    } label: {
+                        Color.black.opacity(0.001)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a Task")
+                    .frame(width: addTaskButton.width, height: addTaskButton.height)
+                    .position(x: addTaskButton.midX, y: addTaskButton.midY)
 
-                TaskBoardView(
-                    sections: phoneBoardSections,
-                    showsHeaders: false,
-                    daypart: daypart,
-                    now: now,
-                    rowHeight: layout.rowHeight * mapper.scale,
-                    rowSpacing: (layout.rowPitch - layout.rowHeight) * mapper.scale,
-                    toggle: toggle,
-                    delete: delete,
-                    edit: { activeScreen = .editing($0) },
-                    reorder: reorder
-                )
-                .frame(width: rowArea.width, height: rowArea.height)
-                .position(x: rowArea.midX, y: rowArea.midY)
+                    TaskBoardView(
+                        sections: phoneBoardSections,
+                        showsHeaders: false,
+                        daypart: daypart,
+                        now: now,
+                        rowHeight: layout.rowHeight * mapper.scale,
+                        rowSpacing: (layout.rowPitch - layout.rowHeight) * mapper.scale,
+                        toggle: toggle,
+                        delete: delete,
+                        edit: { activeScreen = .editing($0) },
+                        reorder: reorder
+                    )
+                    .frame(width: rowArea.width, height: rowArea.height)
+                    .position(x: rowArea.midX, y: rowArea.midY)
+                }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
@@ -574,6 +617,11 @@ struct ContentView: View {
                 activeScreen = screen
             }
         }
+    }
+
+    /// At the daily limit, Chef's board is replaced by the "customer is full" art until tomorrow.
+    private var mealIsFull: Bool {
+        sushiEatenToday >= MealLimit.perDay
     }
 
     private var menuHeader: GachaponHeader {
@@ -781,6 +829,7 @@ struct ContentView: View {
 
     private func complete(_ task: SushiTask) {
         resetMealIfNeeded()
+        guard !mealIsFull else { return }
         guard let index = tasks.firstIndex(where: { $0.id == task.id }), !tasks[index].isEaten else { return }
 
         withAnimation(.spring(response: 0.48, dampingFraction: 0.72)) {
@@ -1446,6 +1495,20 @@ struct ProfileLevelMeter: View {
     }
 }
 
+/// A customer eats at most this many sushi (finished tasks) a day.
+enum MealLimit {
+    static let perDay = 10
+    static let fullMessage = "Your customer is full! Come back tomorrow for another meal."
+
+    static func countText(_ eaten: Int) -> String {
+        "\(min(eaten, perDay)) / \(perDay)"
+    }
+
+    static func accessibilityText(_ eaten: Int) -> String {
+        "\(min(eaten, perDay)) of \(perDay) sushi eaten today"
+    }
+}
+
 struct MealCountOverlay: View {
     var eatenCount: Int
     var layout: HomeArtworkLayout
@@ -1461,7 +1524,7 @@ struct MealCountOverlay: View {
             ArtworkPatch(patch: layout.countPatch, mapper: mapper)
             ArtworkPatch(patch: layout.labelPatch, mapper: mapper)
 
-            Text("\(eatenCount)")
+            Text(MealLimit.countText(eatenCount))
                 .font(.system(size: layout.countFontSize * mapper.scale, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.55), radius: 1.5, y: 1)
@@ -1481,7 +1544,7 @@ struct MealCountOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(eatenCount) sushi eaten today")
+        .accessibilityLabel(MealLimit.accessibilityText(eatenCount))
     }
 }
 

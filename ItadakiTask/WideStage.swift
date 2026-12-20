@@ -50,6 +50,11 @@ struct WideScene {
         }
     }
 
+    /// The "customer is full" art, shown once the daily limit is reached.
+    static func full(_ daypart: Daypart) -> WideScene {
+        WideScene(daypart.thankAsset, counter: 0.116...0.442, lower: 0.672...0.890)
+    }
+
     static let profile = WideScene("HomeProfile", counter: 0.108...0.392, lower: 0.730...0.900)
 }
 
@@ -316,8 +321,8 @@ struct WideScoreSign: View {
                 width: Self.sign.width / 851,
                 height: Self.sign.height / 1847
             ))
-            Text("\(eatenCount)")
-                .font(.system(size: 44 * scale, weight: .bold, design: .rounded))
+            Text(MealLimit.countText(eatenCount))
+                .font(.system(size: 40 * scale, weight: .bold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(width: 112 * scale)
@@ -334,7 +339,7 @@ struct WideScoreSign: View {
         .frame(width: Self.width, height: Self.sign.height * scale)
         .clipShape(RoundedRectangle(cornerRadius: 21 * scale))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(eatenCount) sushi eaten today")
+        .accessibilityLabel(MealLimit.accessibilityText(eatenCount))
     }
 }
 
@@ -465,6 +470,28 @@ struct WideTodoBoard: View {
             }
         }
         .padding(14)
+    }
+}
+
+/// The whole painted "Your customer is full!" sign, hung on the board as a framed picture.
+struct WideFullBoard: View {
+    var daypart: Daypart
+
+    /// The small side signs hang lower in the daytime art.
+    private var sign: CGRect {
+        CGRect(x: 0.015, y: 0.440, width: 0.970, height: daypart == .night ? 0.262 : 0.290)
+    }
+
+    var body: some View {
+        ArtCrop(asset: daypart.thankAsset, region: sign)
+            .aspectRatio(sign.width * 851 / (sign.height * 1848), contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(WidePalette.woodEdge, lineWidth: 2))
+            .shadow(color: .black.opacity(0.25), radius: 5, y: 3)
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(MealLimit.fullMessage)
     }
 }
 
